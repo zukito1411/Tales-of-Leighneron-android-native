@@ -98,13 +98,15 @@ public final class NativeGameAssets {
             File parent = target.getParentFile();
             if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not open game file directory");
             File temporary = new File(parent, target.getName() + ".part");
-            if (temporary.exists() && !temporary.delete()) throw new IOException("Could not replace game file");
+            // An interrupted install can leave a symbolic link with a missing target.
+            temporary.delete();
             try {
-                // Keep the original PNG/WebP and audio extensions without duplicating the cache.
-                Os.link(original.getAbsolutePath(), temporary.getAbsolutePath());
+                // Android permits symbolic links within app storage. Preserve the original
+                // PNG, WebP, and audio paths without duplicating the verified cache.
+                Os.symlink(original.getAbsolutePath(), temporary.getAbsolutePath());
                 Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
             } finally {
-                if (temporary.exists()) temporary.delete();
+                temporary.delete();
             }
         }
     }
