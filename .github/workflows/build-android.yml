@@ -37,6 +37,21 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.1' 'build-tools;36.0.0' 'emulator' 'platform-tools'
           "$ANDROID_HOME/emulator/emulator" -help > "$RUNNER_TEMP/emulator-help.txt"
           grep -q 'usage: emulator' "$RUNNER_TEMP/emulator-help.txt"
+      - name: Configure the Maven Central mirror
+        run: |
+          gradle_init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$gradle_init_dir"
+          cat > "$gradle_init_dir/leighneron-central-mirror.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.withType(MavenArtifactRepository).configureEach { repository ->
+                      if (repository.url?.host == 'repo.maven.apache.org') {
+                          repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                      }
+                  }
+              }
+          }
+          GRADLE
       - name: Build the development APK and asset packs
         working-directory: game-source
         run: |
