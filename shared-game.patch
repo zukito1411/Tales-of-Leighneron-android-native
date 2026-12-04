@@ -553,6 +553,35 @@ index d40fd51..e799f46 100644
    const original=structuredClone(layout);
    try{prepareLayout(layout);}catch(error){
      if(!(error instanceof Error)||!error.message.startsWith('No clear authored parcel'))throw error;
+diff --git a/src/fantasy-ui.css b/src/fantasy-ui.css
+index 7c18d63..7114dc7 100644
+--- a/src/fantasy-ui.css
++++ b/src/fantasy-ui.css
+@@ -247,10 +247,7 @@
+   box-sizing: border-box;
+   color: #e5d4b4;
+   border: 15px solid #583d26;
+-  border-image-source: url('/assets/ui/dark-scroll-frame.svg');
+-  border-image-slice: 28 fill;
+-  border-image-width: 15px;
+-  border-image-repeat: stretch;
++  border-image: url('/assets/ui/dark-scroll-frame.svg') 28 fill / 15px / 0 stretch;
+   border-radius: 9px;
+   background: #231b15;
+   box-shadow: 0 14px 36px #000b;
+@@ -541,11 +538,7 @@
+   border-style: solid !important;
+   border-color: transparent !important;
+   border-width: clamp(44px, 12vh, 62px) clamp(18px, 3vw, 30px) clamp(48px, 13vh, 66px) !important;
+-  border-image-source: url('/assets/ui/parchment-scroll-modal.png') !important;
+-  border-image-slice: 155 58 168 58 fill !important;
+-  border-image-width: 1 !important;
+-  border-image-outset: 0 !important;
+-  border-image-repeat: stretch !important;
++  border-image: url('/assets/ui/parchment-scroll-modal.png') 155 58 168 58 fill / 1 / 0 stretch !important;
+   border-radius: 0 !important;
+   background: transparent !important;
+   background-image: none !important;
 diff --git a/src/game/MernondnaGame.ts b/src/game/MernondnaGame.ts
 index d6f12ef..a8d2cb5 100644
 --- a/src/game/MernondnaGame.ts
