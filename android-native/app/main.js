@@ -1,0 +1,155 @@
+import '@nativescript/core/globals';
+import '@nativescript/canvas-polyfill';
+import { Application, Dialogs, Label, Screen, Trace } from '@nativescript/core';
+import { AudioContext, OfflineAudioContext } from '@nativescript/audio-context';
+import { KeyboardEvent } from '@nativescript/canvas/Canvas/common';
+import { installStorage } from './android-bridge';
+import { installDom } from './native-dom';
+import { adaptNativeCss } from './native-css';
+import { installNativeAssetLoading } from './local-fetch';
+import { renderApp } from './renderer';
+import baseStyles from '../../src/styles.css';
+import fantasyStyles from '../../src/fantasy-ui.css';
+import mapStyles from '../../src/map-layout-fix.css';
+import regionalStyles from '../../src/map-regional-navigation.css';
+import inventoryStyles from '../../src/inventory-column.css';
+import loreStyles from '../../src/lore-journal.css';
+import housingStyles from '../../src/components/housing.css';
+import transitionStyles from '../../src/screen-transition.css';
+import practiceStyles from '../../src/components/tower-practice.css';
+import harborStyles from '../../src/harbor.css';
+import perspectiveStyles from '../../src/game/presentation25d/first-person-feedback.css';
+import touchStyles from '../../src/components/touch-layout.css';
+import androidStyles from './android-layout.css';
+
+window.AudioContext = globalThis.AudioContext = AudioContext;
+window.OfflineAudioContext = globalThis.OfflineAudioContext = OfflineAudioContext;
+window.webkitAudioContext = AudioContext;
+window.performance ??= globalThis.performance;
+Trace.setCategories(Trace.categories.Error);
+Trace.enable();
+
+let dispose;
+let App;
+let finalizeReload;
+let reloading = false;
+
+function showStartupError(error) {
+  console.error('[android startup]', error?.stack ?? error);
+  void Dialogs.alert({
+    title: 'Tales of Leighneron 2.5D',
+    message: 'Your journey could not be opened. Close the game and open it again.',
+    okButtonText: 'Close',
+  });
+}
+
+const { androidRoot, root, hasWorld } = installDom(async () => {
+  if (reloading) return;
+  reloading = true;
+  try {
+    dispose?.();
+    await finalizeReload?.();
+    if (App) dispose = renderApp(App, root, showStartupError);
+  } catch (error) { showStartupError(error); }
+  finally { reloading = false; }
+});
+
+function visibility(hidden) {
+  document.hidden = hidden;
+  document.visibilityState = hidden ? 'hidden' : 'visible';
+  document.dispatchEvent({ type: 'visibilitychange' });
+  window.dispatchEvent({ type: hidden ? 'blur' : 'focus' });
+}
+
+function applyWindowPresentation(activity) {
+  const decor = activity.getWindow().getDecorView();
+  if (Number(android.os.Build.VERSION.SDK_INT) >= 30) {
+    const controller = activity.getWindow().getInsetsController();
+    controller?.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+    controller?.hide(android.view.WindowInsets.Type.systemBars());
+  } else {
+    const flags = android.view.View;
+    decor.setSystemUiVisibility(
+      flags.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | flags.SYSTEM_UI_FLAG_FULLSCREEN |
+      flags.SYSTEM_UI_FLAG_HIDE_NAVIGATION | flags.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+      flags.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | flags.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION,
+    );
+  }
+  if (Number(android.os.Build.VERSION.SDK_INT) >= 28) {
+    const cutout = decor.getRootWindowInsets()?.getDisplayCutout();
+    const density = Screen.mainScreen.scale;
+    androidRoot.paddingTop = (cutout?.getSafeInsetTop() ?? 0) / density;
+    androidRoot.paddingRight = (cutout?.getSafeInsetRight() ?? 0) / density;
+    androidRoot.paddingBottom = (cutout?.getSafeInsetBottom() ?? 0) / density;
+    androidRoot.paddingLeft = (cutout?.getSafeInsetLeft() ?? 0) / density;
+  }
+  const display = activity.getWindowManager().getDefaultDisplay();
+  const highest = Math.max(0, ...Array.from(display.getSupportedRefreshRates()).filter(Number.isFinite));
+  const attributes = activity.getWindow().getAttributes();
+  if (highest > 0 && Math.abs(attributes.preferredRefreshRate - highest) >= 0.01) {
+    attributes.preferredRefreshRate = highest;
+    activity.getWindow().setAttributes(attributes);
+  }
+}
+
+Application.on('suspend', () => visibility(true));
+Application.on('resume', () => {
+  visibility(false);
+  const activity = Application.android.foregroundActivity ?? Application.android.startActivity;
+  if (activity) applyWindowPresentation(activity);
+});
+Application.android.on('activityBackPressed', (event) => {
+  if (!hasWorld()) return;
+  event.cancel = true;
+  for (const type of ['keydown', 'keyup']) {
+    let propagate = true;
+    const key = new KeyboardEvent(type, {
+      key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, target: root,
+      stopPropagation: () => { propagate = false; },
+    });
+    Object.assign(key, { keyCode: 27, which: 27 });
+    document.dispatchEvent(key);
+    if (propagate) window.dispatchEvent(key);
+  }
+});
+
+Application.run({
+  create() {
+    try {
+      console.info('[android] Opening local game files');
+      installStorage();
+      installNativeAssetLoading();
+      console.info('[android] Applying native game styles');
+      Application.addCss(adaptNativeCss([
+        baseStyles, fantasyStyles, mapStyles, regionalStyles, inventoryStyles, loreStyles,
+        housingStyles, transitionStyles, practiceStyles, harborStyles, perspectiveStyles,
+        touchStyles, androidStyles,
+      ].join('\n')));
+      const opening = new Label();
+      opening.text = 'Tales of Leighneron 2.5D';
+      opening.horizontalAlignment = 'center';
+      opening.verticalAlignment = 'middle';
+      opening.color = '#ebd6ad';
+      androidRoot.backgroundColor = '#0b1412';
+      root.addChild(opening);
+      setTimeout(() => {
+        try {
+          console.info('[android] Loading game code');
+          const { default: Game } = require('../../src/App');
+          const { allowExplicitNewGame } = require('../../src/utils/save');
+          const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
+          finalizeReload = async () => {
+            await waitForGameDisposal();
+            allowExplicitNewGame();
+          };
+          App = Game;
+          console.info('[android] Mounting game menu');
+          root.__dominative_native_removeChild(opening);
+          dispose = renderApp(App, root, showStartupError);
+          console.info('[android] Game menu mounted');
+        } catch (error) { showStartupError(error); }
+      }, 80);
+    } catch (error) { showStartupError(error); }
+    return androidRoot;
+  },
+});

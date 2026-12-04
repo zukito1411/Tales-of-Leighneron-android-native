@@ -1,0 +1,67 @@
+.game-shell {
+  background-color: transparent;
+  pointer-events: none;
+}
+
+.home-menu,
+.game-loading,
+.overlay-backdrop,
+.dialogue-wrap,
+.cinematic-presentation,
+.startup-failure {
+  pointer-events: auto;
+}
+
+.title-art-logo {
+  left: 18%;
+  top: 7%;
+  width: 64%;
+  height: calc(64vw * .5628);
+  max-height: 50%;
+  transform: none;
+}
+
+.title-art-reveal,
+.title-art-reveal > img {
+  width: 100%;
+  height: 100%;
+}
+
+.title-art-reveal > img {
+  object-fit: contain;
+}
+
+.home-menu-button {
+  background-color: #362719;
+}
+
+.home-menu-button.primary {
+  background-color: #694920;
+}
+
+.game-loading-content {
+  left: 5%;
+  width: 90%;
+  transform: none;
+}
+
+.fpp-reticle[data-state="ready"] .fpp-reticle-dot {
+  background-color: #c1edb0;
+}
+
+.fpp-reticle[data-state="target"] .fpp-reticle-dot {
+  background-color: #f1b886;
+}
+
+.fpp-reticle[data-state="interact"] .fpp-reticle-dot {
+  background-color: #f5d481;
+}
+
+@media (orientation: portrait) {
+  .title-art-logo {
+    left: 4%;
+    top: 13%;
+    width: 92%;
+    height: calc(92vw * .5628);
+  }
+}

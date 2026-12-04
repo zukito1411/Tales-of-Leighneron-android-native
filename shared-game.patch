@@ -1,0 +1,129 @@
+diff --git a/.gitignore b/.gitignore
+index 8ae0dba..f237ab7 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -13,3 +13,4 @@ android/.gradle/
+ android/app/build/
+ android/gradle/wrapper/gradle-wrapper.properties
+ package-lock.json
++!android-native/package-lock.json
+diff --git a/src/App.tsx b/src/App.tsx
+index 91a1912..d1f6fa6 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -29,6 +29,9 @@ import {LevelUpNotice} from './components/LevelUpNotice';
+ import {ContractBoard} from './components/ContractBoard';
+ import {waitForGameDisposal} from './game/systems/gameLifetime';
+ 
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid = typeof __LEIGHNERON_NATIVE_ANDROID__ !== 'undefined' && __LEIGHNERON_NATIVE_ANDROID__;
++
+ export default function App() {
+   const [playing, setPlaying] = useState(false);
+   // Continue must not write a checkpoint until Phaser has a playable world.
+@@ -144,9 +147,9 @@ export default function App() {
+     setMenuMessage(getSaveRecoveryNotice() ?? 'No saved game is available to continue.');
+   };
+ 
+-  const startNewGame = () => {
++  const startNewGame = async () => {
+     const saved = hasStoredSave();
+-    if (saved && !window.confirm('Start a new game? Your current progress will be replaced.')) return;
++    if (saved && !await window.confirm('Start a new game? Your current progress will be replaced.')) return;
+     if (saved) loadGame();
+     const ambience = useGameStore.getState().weatherAudio;
+     allowExplicitNewGame();
+@@ -205,8 +208,10 @@ export default function App() {
+           setPlaying(false);
+           setCanContinue(hasSavedGame());
+         }} />
+-        <HUD />
+-        <MobileControls />
++        {(!nativeAndroid || worldReady) && <>
++          <HUD />
++          <MobileControls />
++        </>}
+         <SafeDialoguePanel />
+         <MapPanel />
+         <InventoryPanel />
+diff --git a/src/components/NpcServices.tsx b/src/components/NpcServices.tsx
+index 86ddb4d..5dc94eb 100644
+--- a/src/components/NpcServices.tsx
++++ b/src/components/NpcServices.tsx
+@@ -33,8 +33,8 @@ export function NpcServices({npcId}:{npcId:string}){
+    {npcId===EDMUND_ATWOOD_ID&&<>
+      <h3>Retrain attributes</h3>
+      <p>Return {spent} spent attribute points to redistribute freely. Keep your level, talents, skills and equipment.</p>
+-     <button type="button" disabled={spent===0||gold<1500} onClick={()=>{
+-       if(window.confirm('Pay 1,500 gold to Edmund and refund all spent attribute points? Your level and learned skills will stay the same.'))reset(npcId);
++     <button type="button" disabled={spent===0||gold<1500} onClick={async()=>{
++       if(await window.confirm('Pay 1,500 gold to Edmund and refund all spent attribute points? Your level and learned skills will stay the same.'))reset(npcId);
+      }}>Reset attributes · 1,500 gold</button>
+      {gold<1500&&<small>You need {goldLabel(1500-gold)} more gold.</small>}
+    </>}
+@@ -53,8 +53,8 @@ export function NpcServices({npcId}:{npcId:string}){
+            onClick={()=>upgrade(npcId,id)}>{rank>=MAX_WEAPON_UPGRADE?'Max':qty<1?'Need duplicate':'Enhance +1'}</button>
+          {profile&&<div className="awakening-recipe"><strong>{final?`${profile.name} · Final form`:`Awaken into ${profile.name}`}</strong>
+            <p>{profile.heart}: {hearts[profile.bossId]??0} / {AWAKENING_HEART_COST}. +20% weapon damage, the {AWAKENED_TECHNIQUES[id]?.name} technique, +5 percentage points to status chance (35% cap), and the {profile.form} cosmetic. Armor stats and enhancement rank remain unchanged.</p>
+-           {!final&&<button type="button" disabled={(hearts[profile.bossId]??0)<AWAKENING_HEART_COST} onClick={()=>{
+-             if(!window.confirm(`Spend ${AWAKENING_HEART_COST} ${profile.heart} to permanently awaken this weapon? Its enhancement rank and your equipped armor stats are preserved.`))return;
++           {!final&&<button type="button" disabled={(hearts[profile.bossId]??0)<AWAKENING_HEART_COST} onClick={async()=>{
++             if(!await window.confirm(`Spend ${AWAKENING_HEART_COST} ${profile.heart} to permanently awaken this weapon? Its enhancement rank and your equipped armor stats are preserved.`))return;
+              awaken(npcId,id);saveGame();
+            }}>{`Awaken · ${AWAKENING_HEART_COST} hearts`}</button>}
+          </div>}
+diff --git a/src/components/SaveTransferControls.tsx b/src/components/SaveTransferControls.tsx
+index 3ec9f78..8c880fd 100644
+--- a/src/components/SaveTransferControls.tsx
++++ b/src/components/SaveTransferControls.tsx
+@@ -61,11 +61,11 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+     }finally{setBusy(false);}
+   };
+ 
+-  const restoreJson=(json:string)=>{
++  const restoreJson=async(json:string)=>{
+     const preview=inspectSaveImport(json);
+     const saved=preview.savedAt?new Date(preview.savedAt):null;
+     const timestamp=saved&&!Number.isNaN(saved.getTime())?saved.toLocaleString():'unknown date';
+-    const approved=window.confirm(
++    const approved=await window.confirm(
+       `Import level ${preview.level} save from ${timestamp} (${preview.source})?\n\n`+
+       'Your current primary save will be backed up before replacement. The game will reload. '+
+       'Keep an exported backup for extra safety.'
+@@ -82,7 +82,7 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+     setMessage(null);
+     try{
+       const {content}=await NativeSaveFiles.importJson();
+-      restoreJson(content);
++      await restoreJson(content);
+     }catch(error){
+       setMessage(error instanceof Error?error.message:'Could not import the selected backup.');
+     }finally{setBusy(false);}
+@@ -98,7 +98,7 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+     }
+     setBusy(true);
+     setMessage(null);
+-    try{restoreJson(await file.text());}
++    try{await restoreJson(await file.text());}
+     catch(error){setMessage(error instanceof Error?error.message:'Could not import the selected backup.');}
+     finally{setBusy(false);}
+   };
+diff --git a/src/data/settlements.ts b/src/data/settlements.ts
+index d40fd51..e799f46 100644
+--- a/src/data/settlements.ts
++++ b/src/data/settlements.ts
+@@ -660,8 +660,12 @@ oakmere.streets=[
+   street('residential-lane',56,[[-900,360],[0,360],[850,360]]),
+   street('farm-lane',64,[[-630,360],[-630,500],[-630,720]]),
+ ];
+-export const SETTLEMENT_LAYOUTS:SettlementLayout[]=TOWNS.map(t=>t.id==='oakmere'?oakmere:t.id==='highmere'?highmere:authoredLayout(t));
+-for(const layout of SETTLEMENT_LAYOUTS){
++declare const __LEIGHNERON_PREPARED_LAYOUTS__: SettlementLayout[] | undefined;
++const preparedLayouts = typeof __LEIGHNERON_PREPARED_LAYOUTS__ === 'undefined'
++  ? undefined : __LEIGHNERON_PREPARED_LAYOUTS__;
++export const SETTLEMENT_LAYOUTS:SettlementLayout[]=preparedLayouts
++  ?? TOWNS.map(t=>t.id==='oakmere'?oakmere:t.id==='highmere'?highmere:authoredLayout(t));
++for(const layout of preparedLayouts ? [] : SETTLEMENT_LAYOUTS){
+   const original=structuredClone(layout);
+   try{prepareLayout(layout);}catch(error){
+     if(!(error instanceof Error)||!error.message.startsWith('No clear authored parcel'))throw error;

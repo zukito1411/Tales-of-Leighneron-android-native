@@ -1,0 +1,11 @@
+android {
+    compileSdkVersion 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        minSdkVersion 24
+        targetSdkVersion 36
+        versionCode = (project.findProperty('ciVersionCode') ?: '1').toString().toInteger()
+        versionName = (project.findProperty('ciVersionName') ?: '0.2.0').toString()
+    }
+}
