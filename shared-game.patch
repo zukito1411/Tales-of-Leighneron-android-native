@@ -7,6 +7,432 @@ index 8ae0dba..f237ab7 100644
  android/gradle/wrapper/gradle-wrapper.properties
  package-lock.json
 +!android-native/package-lock.json
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+index e06c81d..2090c8d 100644
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
+ android {
+     namespace "com.mernondna.rpg25d"
+     compileSdk rootProject.ext.compileSdkVersion
++    sourceSets.main.java.srcDir '../asset-packs/src/main/java'
+     defaultConfig {
+         applicationId "com.mernondna.rpg25d"
+         minSdkVersion rootProject.ext.minSdkVersion
+diff --git a/android/app/src/main/java/com/mernondna/rpg25d/GameAssetStore.java b/android/app/src/main/java/com/mernondna/rpg25d/GameAssetStore.java
+index 3af8630..a0333a1 100644
+--- a/android/app/src/main/java/com/mernondna/rpg25d/GameAssetStore.java
++++ b/android/app/src/main/java/com/mernondna/rpg25d/GameAssetStore.java
+@@ -6,99 +6,47 @@ import com.getcapacitor.JSObject;
+ import org.json.*;
+ import java.io.*;
+ import java.net.*;
+-import java.security.MessageDigest;
+ import java.util.*;
+-import java.util.zip.*;
+ 
+ /** Private, content-addressed files only. No save directories, database or
+  * remotely supplied executable code. The APK pins its exact asset manifest. */
+ public final class GameAssetStore {
+-    interface Progress {void update(long done,long total,String message);}
+-    private final File directory;
+-    private final JSONObject manifest,files;
+-    private final JSONArray packs;
+-    private final Map<String,Long> expected=new HashMap<>();
++    private final AssetPackStore store;
+     public final boolean enabled;
+-    GameAssetStore(Context context){
+-        directory=new File(context.getNoBackupFilesDir(),"game-assets-v1");
+-        JSONObject loaded=null;
+-        try(InputStream in=context.getAssets().open("public/native-assets.json")){
+-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1)bytes.write(buffer,0,n);
+-            loaded=new JSONObject(bytes.toString("UTF-8"));
+-        }catch(FileNotFoundException absent){/* A full offline APK needs no downloader. */}
+-        catch(Exception error){throw new IllegalStateException("Invalid game asset manifest",error);}
+-        manifest=loaded;enabled=loaded!=null;
+-        files=enabled?loaded.optJSONObject("files"):new JSONObject();packs=enabled?loaded.optJSONArray("packs"):new JSONArray();
+-        if(enabled)try{
+-            if(loaded.getInt("version")!=1||!loaded.getString("baseUrl").equals("https://github.com/zukito1411/tales-of-leighneron-2-5d/releases/download/leighneron-assets-v1/"))throw new IOException("Invalid asset source");
+-            for(Iterator<String> it=files.keys();it.hasNext();){String path=it.next();JSONObject f=files.getJSONObject(path);String hash=f.getString("hash");
+-                if(!path.startsWith("assets/")||path.contains("..")||!hash.matches("[a-f0-9]{64}")||f.getLong("bytes")<0)throw new IOException("Invalid asset path");expected.put(hash,f.getLong("bytes"));}
+-        }catch(Exception error){throw new IllegalStateException("Invalid game asset manifest",error);}
+-    }
+-    private File blob(String hash){return new File(directory,hash);}
+-    private boolean present(String hash){File f=blob(hash);Long size=expected.get(hash);return size!=null&&f.isFile()&&f.length()==size;}
+-    private boolean needed(JSONObject pack)throws JSONException{JSONArray list=pack.getJSONArray("files");for(int i=0;i<list.length();i++)if(!present(list.getString(i)))return true;return false;}
+-    JSObject status()throws Exception{
+-        long bytes=0;for(int i=0;i<packs.length();i++){JSONObject pack=packs.getJSONObject(i);if(needed(pack))bytes+=pack.getLong("bytes");}
+-        JSObject result=new JSObject();result.put("bytes",bytes);result.put("ready",bytes==0);return result;
++
++    GameAssetStore(Context context) {
++        AssetPackStore loaded = null;
++        try (InputStream input = context.getAssets().open("public/native-assets.json")) {
++            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
++            byte[] buffer = new byte[16384];
++            for (int count; (count = input.read(buffer)) != -1;) bytes.write(buffer, 0, count);
++            loaded = new AssetPackStore(new File(context.getNoBackupFilesDir(), "game-assets-v1"),
++                    new JSONObject(bytes.toString("UTF-8")));
++        } catch (FileNotFoundException absent) {
++            // A full offline APK has no download manifest.
++        } catch (Exception error) {
++            throw new IllegalStateException("Invalid game asset manifest", error);
++        }
++        store = loaded;
++        enabled = store != null;
+     }
+-    private static String digest(File file)throws Exception{
+-        MessageDigest d=MessageDigest.getInstance("SHA-256");byte[] buffer=new byte[65536];
+-        try(InputStream in=new FileInputStream(file)){int n;while((n=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();d.update(buffer,0,n);}}
+-        StringBuilder hex=new StringBuilder();for(byte b:d.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));return hex.toString();
++
++    JSObject status() throws Exception {
++        JSONObject current = enabled ? store.status() : new JSONObject().put("ready", true).put("bytes", 0);
++        return new JSObject(current.toString());
+     }
+-    void install(Progress progress)throws Exception{
+-        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Could not create game storage");
+-        long total=status().getLong("bytes"),done=0;
+-        for(int i=0;i<packs.length();i++){
+-            JSONObject pack=packs.getJSONObject(i);if(!needed(pack))continue;
+-            String hash=pack.getString("hash");if(!hash.matches("[a-f0-9]{64}"))throw new IOException("Invalid pack hash");
+-            long size=pack.getLong("bytes");File part=new File(directory,hash+".part");
+-            if(part.length()>size)part.delete();
+-            long offset=part.isFile()?part.length():0;
+-            if(offset<size){
+-                HttpURLConnection connection=(HttpURLConnection)new URL(manifest.getString("baseUrl")+hash+".zip").openConnection();
+-                connection.setConnectTimeout(30000);connection.setReadTimeout(30000);connection.setRequestProperty("Accept-Encoding","identity");
+-                if(offset>0)connection.setRequestProperty("Range","bytes="+offset+"-");
+-                try{
+-                    int code=connection.getResponseCode();boolean append=code==206&&offset>0&&connection.getHeaderField("Content-Range")!=null&&connection.getHeaderField("Content-Range").startsWith("bytes "+offset+"-");
+-                    if(code!=200&&!append)throw new IOException("Download HTTP "+code);
+-                    if(!append)offset=0;
+-                    if(directory.getUsableSpace()<Math.max(0,size-offset)+32L*1024*1024)throw new IOException("Not enough storage space");
+-                    try(InputStream in=connection.getInputStream();OutputStream out=new FileOutputStream(part,append)){
+-                        byte[] buffer=new byte[65536];int n;long last=0;
+-                        while((n=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();offset+=n;if(offset>size)throw new IOException("Pack exceeds expected size");out.write(buffer,0,n);
+-                            long now=System.currentTimeMillis();if(now-last>150){progress.update(done+offset,total,"Downloading game files");last=now;}}
+-                    }
+-                }finally{connection.disconnect();}
+-            }
+-            progress.update(done,total,"Checking and unpacking game files");
+-            if(part.length()!=size||!digest(part).equals(hash)){part.delete();throw new IOException("Pack verification failed");}
+-            Set<String> allowed=new HashSet<>();JSONArray list=pack.getJSONArray("files");for(int j=0;j<list.length();j++)allowed.add(list.getString(j));
+-            try(ZipInputStream zip=new ZipInputStream(new FileInputStream(part))){
+-                ZipEntry entry;while((entry=zip.getNextEntry())!=null){String name=entry.getName();
+-                    if(entry.isDirectory()||!allowed.remove(name)||!expected.containsKey(name))throw new IOException("Unexpected pack entry");
+-                    if(directory.getUsableSpace()<expected.get(name)+4L*1024*1024)throw new IOException("Not enough storage to unpack game files");
+-                    File temporary=new File(directory,name+".tmp");long count=0;
+-                    try(OutputStream out=new FileOutputStream(temporary)){byte[] buffer=new byte[65536];int n;while((n=zip.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();count+=n;if(count>expected.get(name))throw new IOException("Asset exceeds expected size");out.write(buffer,0,n);}}
+-                    if(count!=expected.get(name)||!digest(temporary).equals(name)){temporary.delete();throw new IOException("Asset verification failed");}
+-                    android.system.Os.rename(temporary.getAbsolutePath(),blob(name).getAbsolutePath());
+-                }
+-            }
+-            if(!allowed.isEmpty())throw new IOException("Incomplete pack");
+-            part.delete();done+=size;progress.update(done,total,"Game files ready");
+-        }
+-        if(!status().getBoolean("ready",false))throw new IOException("Incomplete game files");
+-        // Retire only old downloader files after the complete current manifest
+-        // is usable. Never inspect or remove save/settings/backup storage.
+-        File[] old=directory.listFiles();if(old!=null)for(File f:old)if(!expected.containsKey(f.getName()))f.delete();
++
++    void install(AssetPackStore.Progress progress) throws Exception {
++        if (enabled) store.install(progress);
+     }
++
+     WebResourceResponse serve(WebResourceRequest request){
+         String path=request.getUrl().getPath();if(path==null||!path.startsWith("/"))return null;
+-        JSONObject entry=files.optJSONObject(path.substring(1));if(entry==null)return null;
++        String requestedPath=path.substring(1);if(!enabled||!store.contains(requestedPath))return null;
+         try{
+-            String hash=entry.getString("hash");if(!present(hash))return new WebResourceResponse("text/plain","UTF-8",404,"Missing game file",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+-            File f=blob(hash);long length=f.length(),start=0,end=length-1;boolean range=false;
++            File f=store.file(requestedPath);
++            if(f==null)return new WebResourceResponse("text/plain","UTF-8",404,"Missing game file",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
++            long length=f.length(),start=0,end=length-1;boolean range=false;
+             if(length==0)return new WebResourceResponse("application/octet-stream",null,new ByteArrayInputStream(new byte[0]));
+             String requested=request.getRequestHeaders().get("Range");if(requested==null)requested=request.getRequestHeaders().get("range");
+             if(requested!=null&&requested.matches("bytes=\\d+-\\d*")){
+diff --git a/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
+new file mode 100644
+index 0000000..6e31e75
+--- /dev/null
++++ b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
+@@ -0,0 +1,215 @@
++package com.mernondna.rpg25d;
++
++import android.system.Os;
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.*;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.security.MessageDigest;
++import java.util.*;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipInputStream;
++
++/** Shared installer for the pinned game data used by both Android targets. */
++public final class AssetPackStore {
++    private static final String ASSET_BASE = "https://github.com/zukito1411/tales-of-leighneron-2-5d/releases/download/leighneron-assets-v1/";
++    private final File directory;
++    private final JSONObject files;
++    private final JSONArray packs;
++    private final Map<String, Long> expected = new HashMap<>();
++
++    public interface Progress {
++        void update(long done, long total, String message);
++    }
++
++    public AssetPackStore(File directory, JSONObject manifest) throws Exception {
++        this.directory = directory;
++        if (manifest.getInt("version") != 1 || !ASSET_BASE.equals(manifest.getString("baseUrl"))) {
++            throw new IOException("Invalid asset source");
++        }
++        files = manifest.getJSONObject("files");
++        packs = manifest.getJSONArray("packs");
++        for (Iterator<String> names = files.keys(); names.hasNext();) {
++            String path = names.next();
++            JSONObject entry = files.getJSONObject(path);
++            String hash = entry.getString("hash");
++            long bytes = entry.getLong("bytes");
++            if (!path.startsWith("assets/") || path.contains("..") || path.contains("\\")
++                    || path.endsWith("/") || !validHash(hash) || bytes < 0) {
++                throw new IOException("Invalid asset path: " + path);
++            }
++            Long previous = expected.put(hash, bytes);
++            if (previous != null && previous != bytes) throw new IOException("Inconsistent asset size");
++        }
++        Set<String> scheduled = new HashSet<>();
++        for (int index = 0; index < packs.length(); index++) {
++            JSONObject pack = packs.getJSONObject(index);
++            if (!validHash(pack.getString("hash")) || pack.getLong("bytes") <= 0) {
++                throw new IOException("Invalid asset pack");
++            }
++            JSONArray entries = pack.getJSONArray("files");
++            for (int member = 0; member < entries.length(); member++) {
++                String hash = entries.getString(member);
++                if (!expected.containsKey(hash) || !scheduled.add(hash)) {
++                    throw new IOException("Invalid asset pack member");
++                }
++            }
++        }
++        if (!scheduled.equals(expected.keySet())) throw new IOException("Incomplete asset index");
++    }
++
++    private static boolean validHash(String value) {
++        return value.matches("[a-f0-9]{64}");
++    }
++
++    private File blob(String hash) {
++        return new File(directory, hash);
++    }
++
++    private boolean present(String hash) {
++        File file = blob(hash);
++        Long size = expected.get(hash);
++        return size != null && file.isFile() && file.length() == size;
++    }
++
++    private boolean needed(JSONObject pack) throws Exception {
++        JSONArray entries = pack.getJSONArray("files");
++        for (int index = 0; index < entries.length(); index++) {
++            if (!present(entries.getString(index))) return true;
++        }
++        return false;
++    }
++
++    public JSONObject status() throws Exception {
++        long bytes = 0;
++        for (int index = 0; index < packs.length(); index++) {
++            JSONObject pack = packs.getJSONObject(index);
++            if (needed(pack)) bytes += pack.getLong("bytes");
++        }
++        return new JSONObject().put("bytes", bytes).put("ready", bytes == 0);
++    }
++
++    public boolean contains(String path) {
++        return files.has(path);
++    }
++
++    public File file(String path) throws Exception {
++        String hash = files.getJSONObject(path).getString("hash");
++        return present(hash) ? blob(hash) : null;
++    }
++
++    private static String digest(File file) throws Exception {
++        MessageDigest digest = MessageDigest.getInstance("SHA-256");
++        try (InputStream input = new FileInputStream(file)) {
++            byte[] buffer = new byte[65536];
++            for (int count; (count = input.read(buffer)) != -1;) {
++                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
++                digest.update(buffer, 0, count);
++            }
++        }
++        StringBuilder result = new StringBuilder();
++        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 255));
++        return result.toString();
++    }
++
++    public synchronized void install(Progress progress) throws Exception {
++        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create game storage");
++        long total = status().getLong("bytes");
++        long done = 0;
++        for (int index = 0; index < packs.length(); index++) {
++            JSONObject pack = packs.getJSONObject(index);
++            if (!needed(pack)) continue;
++            String hash = pack.getString("hash");
++            long size = pack.getLong("bytes");
++            File part = new File(directory, hash + ".part");
++            if (part.length() > size) part.delete();
++            long offset = part.isFile() ? part.length() : 0;
++            if (offset < size) download(hash, part, offset, size, done, total, progress);
++            progress.update(done + size, total, "Checking and unpacking game files");
++            if (part.length() != size || !digest(part).equals(hash)) {
++                part.delete();
++                throw new IOException("Pack verification failed");
++            }
++            unpack(part, pack.getJSONArray("files"));
++            part.delete();
++            done += size;
++            progress.update(done, total, "Game files ready");
++        }
++        if (!status().getBoolean("ready")) throw new IOException("Incomplete game files");
++        File[] old = directory.listFiles();
++        if (old != null) for (File file : old) {
++            if (!expected.containsKey(file.getName())) file.delete();
++        }
++    }
++
++    private void download(String hash, File part, long offset, long size, long done, long total,
++                          Progress progress) throws Exception {
++        HttpURLConnection connection = (HttpURLConnection) new URL(ASSET_BASE + hash + ".zip").openConnection();
++        connection.setConnectTimeout(30000);
++        connection.setReadTimeout(30000);
++        connection.setRequestProperty("Accept-Encoding", "identity");
++        if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
++        try {
++            int code = connection.getResponseCode();
++            String range = connection.getHeaderField("Content-Range");
++            boolean append = code == 206 && offset > 0 && range != null && range.startsWith("bytes " + offset + "-");
++            if (code != 200 && !append) throw new IOException("Download HTTP " + code);
++            if (!append) offset = 0;
++            if (directory.getUsableSpace() < size - offset + 32L * 1024 * 1024) {
++                throw new IOException("Not enough storage space");
++            }
++            try (InputStream input = connection.getInputStream(); OutputStream output = new FileOutputStream(part, append)) {
++                byte[] buffer = new byte[65536];
++                long last = 0;
++                for (int count; (count = input.read(buffer)) != -1;) {
++                    if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
++                    offset += count;
++                    if (offset > size) throw new IOException("Pack exceeds expected size");
++                    output.write(buffer, 0, count);
++                    long now = System.currentTimeMillis();
++                    if (now - last > 150) {
++                        progress.update(done + offset, total, "Downloading game files");
++                        last = now;
++                    }
++                }
++            }
++        } finally {
++            connection.disconnect();
++        }
++    }
++
++    private void unpack(File part, JSONArray entries) throws Exception {
++        Set<String> allowed = new HashSet<>();
++        for (int index = 0; index < entries.length(); index++) allowed.add(entries.getString(index));
++        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(part))) {
++            byte[] buffer = new byte[65536];
++            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
++                String hash = entry.getName();
++                if (entry.isDirectory() || !allowed.remove(hash)) throw new IOException("Unexpected pack entry");
++                long size = expected.get(hash);
++                if (directory.getUsableSpace() < size + 4L * 1024 * 1024) {
++                    throw new IOException("Not enough storage to unpack game files");
++                }
++                File temporary = new File(directory, hash + ".tmp");
++                try {
++                    long length = 0;
++                    try (OutputStream output = new FileOutputStream(temporary)) {
++                        for (int count; (count = zip.read(buffer)) != -1;) {
++                            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
++                            length += count;
++                            if (length > size) throw new IOException("Asset exceeds expected size");
++                            output.write(buffer, 0, count);
++                        }
++                    }
++                    if (length != size || !digest(temporary).equals(hash)) throw new IOException("Asset verification failed");
++                    Os.rename(temporary.getAbsolutePath(), blob(hash).getAbsolutePath());
++                } finally {
++                    if (temporary.exists()) temporary.delete();
++                }
++            }
++        }
++        if (!allowed.isEmpty()) throw new IOException("Incomplete pack");
++    }
++}
+diff --git a/scripts/lib/public-assets.mjs b/scripts/lib/public-assets.mjs
+index 6d8411b..6bc56f0 100644
+--- a/scripts/lib/public-assets.mjs
++++ b/scripts/lib/public-assets.mjs
+@@ -43,3 +43,8 @@ export function publicAssetFiles(publicDir){
+  }};
+  visit(publicDir);return files.sort();
+ }
++
++export function downloadableAndroidAssets(publicDir){
++ return publicAssetFiles(publicDir).filter(path=>path.startsWith('assets/')
++  &&path!=='assets/reference/game-load.png'&&!/\.(?:js|mjs|cjs|css|html|wasm)$/i.test(path));
++}
+diff --git a/scripts/pack-android-assets.py b/scripts/pack-android-assets.py
+index 4b138a6..65bdaac 100644
+--- a/scripts/pack-android-assets.py
++++ b/scripts/pack-android-assets.py
+@@ -1,7 +1,14 @@
+-"""Package shipping bytes unchanged. Run AFTER web build, BEFORE cap sync."""
++"""Package shipping bytes unchanged for the Android download manifest."""
++import argparse
+ import hashlib,json,zipfile
+ from pathlib import Path
+-root=Path('dist');out=Path('asset-packs');groups={};files={}
++parser=argparse.ArgumentParser()
++parser.add_argument('--source',type=Path,default=Path('dist'))
++parser.add_argument('--output',type=Path,default=Path('asset-packs'))
++parser.add_argument('--manifest',type=Path)
++parser.add_argument('--keep-source',action='store_true')
++args=parser.parse_args()
++root=args.source;out=args.output;groups={};files={}
+ for name in json.loads((out/'inventory.json').read_text()):
+  p=root/name
+  if not p.is_file():raise RuntimeError('Missing shipping asset: '+name)
+@@ -18,8 +25,9 @@ for bucket,entries in sorted(groups.items()):
+  digest=hashlib.sha256(temporary.read_bytes()).hexdigest();target=out/(digest+'.zip');temporary.replace(target)
+  packs.append({'hash':digest,'bytes':target.stat().st_size,'files':list(sorted(entries))})
+ manifest={'version':1,'baseUrl':'https://github.com/zukito1411/tales-of-leighneron-2-5d/releases/download/leighneron-assets-v1/','files':files,'packs':packs}
+-(root/'native-assets.json').write_text(json.dumps(manifest,separators=(',',':')))
++(args.manifest or root/'native-assets.json').write_text(json.dumps(manifest,separators=(',',':')))
+ # Remove only the exact public inventory. Never match generated JS by extension
+ # or remove source masters from public/. Desktop/browser builds remain complete.
+-for name in files:(root/name).unlink()
++if not args.keep_source:
++ for name in files:(root/name).unlink()
+ print('Download assets:',len(files),'files;',sum(p['bytes'] for p in packs),'compressed bytes;',len(packs),'packs')
+diff --git a/scripts/prepare-android-downloads.mjs b/scripts/prepare-android-downloads.mjs
+index 9a8d7f1..6206e9c 100644
+--- a/scripts/prepare-android-downloads.mjs
++++ b/scripts/prepare-android-downloads.mjs
+@@ -1,7 +1,7 @@
+-import {publicAssetFiles} from './lib/public-assets.mjs';
++import {downloadableAndroidAssets} from './lib/public-assets.mjs';
+ import {writeFileSync,mkdirSync} from 'node:fs';
+ import {execFileSync} from 'node:child_process';
+-const paths=publicAssetFiles('public').filter(p=>p.startsWith('assets/')&&p!=='assets/reference/game-load.png'&&!/\.(?:js|mjs|cjs|css|html|wasm)$/i.test(p));
++const paths=downloadableAndroidAssets('public');
+ mkdirSync('asset-packs',{recursive:true});
+ writeFileSync('asset-packs/inventory.json',JSON.stringify(paths));
+ execFileSync('python3',['scripts/pack-android-assets.py'],{stdio:'inherit'});
 diff --git a/src/App.tsx b/src/App.tsx
 index 91a1912..d1f6fa6 100644
 --- a/src/App.tsx
@@ -127,3 +553,46 @@ index d40fd51..e799f46 100644
    const original=structuredClone(layout);
    try{prepareLayout(layout);}catch(error){
      if(!(error instanceof Error)||!error.message.startsWith('No clear authored parcel'))throw error;
+diff --git a/src/game/MernondnaGame.ts b/src/game/MernondnaGame.ts
+index d6f12ef..a8d2cb5 100644
+--- a/src/game/MernondnaGame.ts
++++ b/src/game/MernondnaGame.ts
+@@ -5,6 +5,8 @@ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
+ import {ThreePresentation} from './presentation25d/ThreePresentation';
+ import {GAME_FPS_CONFIG} from './systems/framePacing';
+ 
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++
+ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+   let pending=0,stopped=false;
+   let densityQuery:MediaQueryList|undefined;
+@@ -36,10 +38,17 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+ 
+ export function createMernondnaGame(parent: HTMLElement) {
+   const size=backingSize(parent.clientWidth,parent.clientHeight,window.devicePixelRatio);
++  let canvas:HTMLCanvasElement|undefined;
++  if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__){
++    const view=document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
++    if(!(view instanceof HTMLCanvasElement))throw new Error('The Android game surface could not be created.');
++    canvas=view;
++  }
+   return new Phaser.Game({
+     // Canvas remains an asset/vector preparation backend. ThreePresentation
+     // replaces its world render call; physics and gameplay run exactly once.
+     type: Phaser.CANVAS,
++    canvas,
+     // Submit a game frame on every browser rAF (up to screen refresh).
+     // The nominal target is a timing reference, not an FPS ceiling.
+     // Arcade physics below remains independently fixed at 60 Hz.
+diff --git a/src/game/scenes/BootScene.ts b/src/game/scenes/BootScene.ts
+index 13d6da8..192697c 100644
+--- a/src/game/scenes/BootScene.ts
++++ b/src/game/scenes/BootScene.ts
+@@ -340,6 +340,7 @@ export class BootScene extends Phaser.Scene {
+             data: context.getImageData(0, 0, canvas.width, canvas.height).data,
+             width: canvas.width
+           });
++          canvas.width=canvas.height=1;
+           loaded.add(pixelPath);
+         }
+ 

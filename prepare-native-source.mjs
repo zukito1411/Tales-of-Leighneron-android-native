@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const upstream = 'https://github.com/zukito1411/tales-of-leighneron-2-5d.git';
-const revision = '39ef6bf62a90c5047b0b6c7c3e5399e2f954d8';
+const revision = '39ef6bf62a90c5047b0b6c7a6c3e5399e2f954d8';
 const destination = resolve(process.argv[2] ?? join(root, 'game-source'));
 
 if (existsSync(destination)) {
@@ -27,7 +27,7 @@ try {
   git('apply', patch);
   cpSync(join(root, 'android-native'), join(staging, 'android-native'), {
     recursive: true,
-    filter: (path) => !['node_modules', 'generated', 'platforms'].includes(basename(path)),
+    filter: (path) => !['node_modules', 'generated', 'platforms', 'asset-packs'].includes(basename(path)),
   });
   renameSync(staging, destination);
   console.log('Prepared Android build source in ' + destination);

@@ -2,17 +2,27 @@ import { knownFolders } from '@nativescript/core';
 import { TNSXMLHttpRequest } from '@nativescript/canvas-polyfill/async/xhr/TNSXMLHttpRequest';
 import { installNativeAudio } from './native-audio';
 
+let downloadedRoot = null;
+let downloadableFiles = new Set();
+
+export function registerDownloadedAssets(root, paths) {
+  downloadedRoot = root + '/';
+  downloadableFiles = new Set(paths);
+}
+
 export function packagedAssetPath(source) {
   if (typeof source !== 'string') return source;
   const root = knownFolders.currentApp().path + '/';
   const path = source.replace(/^file:\/\//, '');
-  const relative = path.startsWith(root)
-    ? path.slice(root.length)
+  const base = downloadedRoot && path.startsWith(downloadedRoot) ? downloadedRoot : root;
+  const relative = path.startsWith(base)
+    ? path.slice(base.length)
     : path.replace(/^(?:~\/|\.\/|\/)/, '');
-  if (!relative.startsWith('assets/')) return source;
-  // A packaged file has one immutable version. Cache-busting queries belong
+  if (!relative.startsWith('assets/') && !relative.startsWith('icons/')) return source;
+  // A local file has one immutable version. Cache-busting queries belong
   // to the web response URL and are never part of its Android filename.
-  return root + decodeURI(relative.split(/[?#]/, 1)[0]);
+  const logical = decodeURI(relative.split(/[?#]/, 1)[0]);
+  return (downloadableFiles.has(logical) ? downloadedRoot : root) + logical;
 }
 
 export function installNativeAssetLoading() {
@@ -31,7 +41,10 @@ export function installNativeAssetLoading() {
   const remoteFetch = globalThis.fetch?.bind(globalThis);
   const fetch = (input, options = {}) => {
     const file = packagedAssetPath(input);
-    if (file === input && (typeof file !== 'string' || !file.startsWith(knownFolders.currentApp().path + '/assets/'))) {
+    const local = typeof file === 'string' && (
+      file.startsWith(knownFolders.currentApp().path + '/') || (downloadedRoot && file.startsWith(downloadedRoot))
+    );
+    if (!local) {
       if (remoteFetch) return remoteFetch(input, options);
       return Promise.reject(new TypeError('This request is outside the packaged game files.'));
     }
@@ -49,7 +62,7 @@ export function installNativeAssetLoading() {
         finish();
         const bytes = request.response;
         const text = () => new TextDecoder().decode(bytes);
-        const extension = input.split('.').pop();
+        const extension = file.split('.').pop();
         const mime = { png: 'image/png', webp: 'image/webp', json: 'application/json' }[extension];
         resolve({
           ok: request.status >= 200 && request.status < 300,

@@ -1,4 +1,4 @@
-const { copyFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { dirname, join, resolve } = require('node:path');
 const { createRequire } = require('node:module');
 const webpack = require('@nativescript/webpack');
@@ -58,12 +58,18 @@ class GameAssetsPlugin {
       const { publicAssetFiles } = readGameModule('./scripts/lib/public-assets.mjs');
       const directory = join(repoRoot, 'public');
       const output = compilation.outputOptions.path;
-      // Keep the 600+ MiB asset inventory out of Webpack's JS heap.
+      const manifestPath = join(__dirname, 'generated', 'native-assets.json');
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
       for (const name of publicAssetFiles(directory)) {
         const destination = join(output, name);
+        if (Object.hasOwn(manifest.files, name)) {
+          rmSync(destination, { force: true });
+          continue;
+        }
         mkdirSync(dirname(destination), { recursive: true });
         copyFileSync(join(directory, name), destination);
       }
+      copyFileSync(manifestPath, join(output, 'native-assets.json'));
     });
   }
 }
@@ -85,10 +91,10 @@ module.exports = (env) => {
     config.module.rule('ts').test(/\.tsx?$/).use('ts-loader').tap((options) => ({
       ...options, configFile: join(__dirname, 'tsconfig.json'),
     }));
-    const androidLayout = join(__dirname, 'app/android-layout.css');
-    config.module.rule('game-css').test(/\.css$/).include.add(join(repoRoot, 'src')).add(androidLayout);
+    const androidApp = join(__dirname, 'app');
+    config.module.rule('game-css').test(/\.css$/).include.add(join(repoRoot, 'src')).add(androidApp);
     config.module.rule('game-css').type('asset/source');
-    config.module.rule('css').exclude.add(join(repoRoot, 'src')).add(androidLayout);
+    config.module.rule('css').exclude.add(join(repoRoot, 'src')).add(androidApp);
     config.plugin('DefinePlugin').tap(([definitions]) => [{
       ...definitions,
       'process.env.NODE_ENV': JSON.stringify('production'),

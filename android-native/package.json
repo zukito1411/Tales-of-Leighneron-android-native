@@ -26,6 +26,7 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "build:apk": "ns build android --no-hmr"
+    "prepare:assets": "node scripts/prepare-downloads.mjs",
+    "build:apk": "npm run prepare:assets && ns build android --no-hmr"
   }
 }

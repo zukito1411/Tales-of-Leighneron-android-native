@@ -1,4 +1,4 @@
-import { knownFolders } from '@nativescript/core';
+import { packagedAssetPath } from './local-fetch';
 
 const svgAttributes = {
   clipPath: 'clip-path', clipRule: 'clip-rule', fillRule: 'fill-rule',
@@ -15,7 +15,7 @@ function markup(node, color) {
   for (const [key, value] of Object.entries(node.svgProps ?? {})) {
     if (excluded.has(key) || key.startsWith('aria-') || key.startsWith('on') || value == null) continue;
     const content = value === 'currentColor' ? color : typeof value === 'string' && value.startsWith('~/')
-      ? knownFolders.currentApp().path + '/' + decodeURI(value.slice(2)) : value;
+      ? packagedAssetPath(value) : value;
     attrs.push(`${svgAttributes[key] ?? key}="${escape(content)}"`);
   }
   if (tag === 'svg') attrs.push('xmlns="http://www.w3.org/2000/svg"', `color="${escape(color)}"`);

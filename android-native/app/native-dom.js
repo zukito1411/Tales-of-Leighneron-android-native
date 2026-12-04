@@ -1,5 +1,5 @@
 import { Application, Dialogs, GridLayout, Screen, knownFolders, unsetValue } from '@nativescript/core';
-import { Canvas } from '@nativescript/canvas';
+import { Canvas, OffscreenCanvas } from '@nativescript/canvas';
 import { Svg } from '@nativescript/canvas-svg';
 import {
   aliasTagName, document as visualDocument, makeTweakable, makeView, registerDOMElement, scope,
@@ -16,6 +16,15 @@ const androidRoot = new GridLayout();
 androidRoot.addChild(worldLayer);
 androidRoot.addChild(gameRoot);
 const viewportEvents = new Set();
+
+class RasterCanvas extends OffscreenCanvas {
+  _htmlCanvas = true;
+  tagName = 'CANVAS';
+
+  getContext(type, options) {
+    return super.getContext(type === 'experimental-webgl' ? 'webgl' : type, { ...options, threaded: false });
+  }
+}
 
 function nativeBox(view) {
   const [{ widthDIPs, heightDIPs }, location, size] = [
@@ -275,11 +284,14 @@ export function installDom(reload) {
     },
   });
 
-  // Canvas retains its document implementation for Phaser's offscreen atlases.
-  // React's DOM queries and portals address the live native view tree.
+  // Detached atlases have raster storage and no Android view or GL surface.
+  // The displayed canvases and React trees keep their native views.
   const originalCreate = canvasDocument.createElement.bind(canvasDocument);
-  canvasDocument.createElement = (tag, props) => ['canvas', 'img', 'audio', 'video'].includes(tag.toLowerCase())
-    ? originalCreate(tag, props) : createNode(tag, props);
+  canvasDocument.createElement = (tag, props) => {
+    const name = tag.toLowerCase();
+    if (name === 'canvas') return new RasterCanvas(300, 150);
+    return ['img', 'audio', 'video'].includes(name) ? originalCreate(tag, props) : createNode(tag, props);
+  };
   canvasDocument.getElementById = (id) => gameRoot.getViewById(id);
   canvasDocument.querySelector = (selector) => gameRoot.querySelector(selector);
   canvasDocument.querySelectorAll = (selector) => gameRoot.querySelectorAll(selector);
@@ -300,7 +312,7 @@ export function installDom(reload) {
   window.confirm = async (message) => {
     if (confirming) return false;
     confirming = true;
-    try { return await Dialogs.confirm({ message, okButtonText: 'Confirm', cancelButtonText: 'Cancel' }); }
+    try { return await Dialogs.confirm({ message, okButtonText: 'OK', cancelButtonText: 'Cancel' }); }
     finally { confirming = false; }
   };
   window.location.reload = reload;

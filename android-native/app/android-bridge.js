@@ -1,4 +1,5 @@
 import { Application, Device, knownFolders, path } from '@nativescript/core';
+import { nativeDownloads } from './native-downloads';
 
 const context = () => Application.android.context;
 const resolver = () => context().getContentResolver();
@@ -135,11 +136,6 @@ const gameMemory = {
   },
 };
 
-const gameAssets = {
-  async status() { return { ready: true, bytes: 0 }; },
-  async prepare() {},
-};
-
 export const Capacitor = {
   isNativePlatform: () => true,
   getPlatform: () => 'android',
@@ -147,7 +143,8 @@ export const Capacitor = {
 };
 
 export function registerPlugin(name) {
-  const plugin = { SaveFiles: saveFiles, GameMemory: gameMemory, GameAssets: gameAssets }[name];
+  if (name === 'GameAssets') return nativeDownloads();
+  const plugin = { SaveFiles: saveFiles, GameMemory: gameMemory }[name];
   if (!plugin) throw new Error('Android service is not registered: ' + name);
   return plugin;
 }

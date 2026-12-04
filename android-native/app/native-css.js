@@ -1,5 +1,6 @@
-import { Screen, knownFolders } from '@nativescript/core';
+import { Screen } from '@nativescript/core';
 import { substituteCssMath } from '@triniwiz/nativescript-masonkit/css-math';
+import { packagedAssetPath } from './local-fetch';
 
 function resolveUnit(number, unit) {
   const { widthDIPs: width, heightDIPs: height } = Screen.mainScreen;
@@ -14,10 +15,9 @@ function resolveUnit(number, unit) {
 }
 
 export function adaptNativeCss(styles) {
-  const appPath = knownFolders.currentApp().path;
   return styles
     .replace(/env\(safe-area-inset-(?:top|right|bottom|left)\)/g, '0px')
-    .replace(/url\((["']?)\/assets\//g, (_, quote) => 'url(' + quote + 'file://' + appPath + '/assets/')
+    .replace(/url\((["']?)(\/assets\/[^)"']+)\1\)/g, (_, _quote, source) => 'url("file://' + packagedAssetPath(source) + '")')
     .replace(/(\.fpp-reticle-dot\s*\{[^}]*?\bbackground\s*:\s*)currentColor/g, '$1#f5e7c9')
     // Native font properties already inherit. The shorthand parser treats
     // the standalone keyword as a missing numeric size.

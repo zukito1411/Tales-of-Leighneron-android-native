@@ -1,6 +1,7 @@
 android {
     compileSdkVersion 36
     buildToolsVersion '36.0.0'
+    sourceSets.main.java.srcDir '../../../../android/asset-packs/src/main/java'
 
     defaultConfig {
         minSdkVersion 24

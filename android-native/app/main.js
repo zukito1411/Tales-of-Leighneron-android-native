@@ -1,6 +1,7 @@
 import '@nativescript/core/globals';
 import '@nativescript/canvas-polyfill';
-import { Application, Dialogs, Label, Screen, Trace } from '@nativescript/core';
+import { Application, Dialogs, Screen, Trace } from '@nativescript/core';
+import { createElement } from 'react';
 import { AudioContext, OfflineAudioContext } from '@nativescript/audio-context';
 import { KeyboardEvent } from '@nativescript/canvas/Canvas/common';
 import { installStorage } from './android-bridge';
@@ -8,6 +9,7 @@ import { installDom } from './native-dom';
 import { adaptNativeCss } from './native-css';
 import { installNativeAssetLoading } from './local-fetch';
 import { renderApp } from './renderer';
+import { AssetDownloadScreen, nativeDownloads, StartupSplash } from './native-downloads';
 import baseStyles from '../../src/styles.css';
 import fantasyStyles from '../../src/fantasy-ui.css';
 import mapStyles from '../../src/map-layout-fix.css';
@@ -21,6 +23,7 @@ import harborStyles from '../../src/harbor.css';
 import perspectiveStyles from '../../src/game/presentation25d/first-person-feedback.css';
 import touchStyles from '../../src/components/touch-layout.css';
 import androidStyles from './android-layout.css';
+import startupStyles from './android-startup.css';
 
 window.AudioContext = globalThis.AudioContext = AudioContext;
 window.OfflineAudioContext = globalThis.OfflineAudioContext = OfflineAudioContext;
@@ -113,42 +116,58 @@ Application.android.on('activityBackPressed', (event) => {
   }
 });
 
+function openGame() {
+  // Let the original startup artwork appear before importing the campaign.
+  setTimeout(() => {
+    try {
+      Application.addCss(adaptNativeCss([
+        baseStyles, fantasyStyles, mapStyles, regionalStyles, inventoryStyles, loreStyles,
+        housingStyles, transitionStyles, practiceStyles, harborStyles, perspectiveStyles,
+        touchStyles, androidStyles,
+      ].join('\n')));
+      console.info('[android] Loading game code');
+      const { default: Game } = require('../../src/App');
+      const { allowExplicitNewGame } = require('../../src/utils/save');
+      const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
+      finalizeReload = async () => {
+        await waitForGameDisposal();
+        allowExplicitNewGame();
+      };
+      App = Game;
+      dispose?.();
+      dispose = renderApp(App, root, showStartupError);
+      console.info('[android] Game menu mounted');
+    } catch (error) { showStartupError(error); }
+  }, 80);
+}
+
+async function checkGameFiles() {
+  try {
+    const status = await nativeDownloads().status();
+    if (status.ready) { openGame(); return; }
+    console.info('[android] Waiting for game file download');
+    dispose?.();
+    dispose = renderApp(() => createElement(AssetDownloadScreen, {
+      status,
+      onReady: () => {
+        dispose?.();
+        dispose = renderApp(StartupSplash, root, showStartupError);
+        openGame();
+      },
+    }), root, showStartupError);
+  } catch (error) { showStartupError(error); }
+}
+
 Application.run({
   create() {
     try {
       console.info('[android] Opening local game files');
       installStorage();
       installNativeAssetLoading();
-      console.info('[android] Applying native game styles');
-      Application.addCss(adaptNativeCss([
-        baseStyles, fantasyStyles, mapStyles, regionalStyles, inventoryStyles, loreStyles,
-        housingStyles, transitionStyles, practiceStyles, harborStyles, perspectiveStyles,
-        touchStyles, androidStyles,
-      ].join('\n')));
-      const opening = new Label();
-      opening.text = 'Tales of Leighneron 2.5D';
-      opening.horizontalAlignment = 'center';
-      opening.verticalAlignment = 'middle';
-      opening.color = '#ebd6ad';
+      Application.addCss(adaptNativeCss(startupStyles));
       androidRoot.backgroundColor = '#0b1412';
-      root.addChild(opening);
-      setTimeout(() => {
-        try {
-          console.info('[android] Loading game code');
-          const { default: Game } = require('../../src/App');
-          const { allowExplicitNewGame } = require('../../src/utils/save');
-          const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
-          finalizeReload = async () => {
-            await waitForGameDisposal();
-            allowExplicitNewGame();
-          };
-          App = Game;
-          console.info('[android] Mounting game menu');
-          root.__dominative_native_removeChild(opening);
-          dispose = renderApp(App, root, showStartupError);
-          console.info('[android] Game menu mounted');
-        } catch (error) { showStartupError(error); }
-      }, 80);
+      dispose = renderApp(StartupSplash, root, showStartupError);
+      void checkGameFiles();
     } catch (error) { showStartupError(error); }
     return androidRoot;
   },

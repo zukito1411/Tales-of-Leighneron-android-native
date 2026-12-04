@@ -4,7 +4,7 @@ This repository backs up the standalone Android target and the shared game chang
 
 ## Build the APK
 
-Install Git, Node.js 24, JDK 21, Android SDK platforms 35 and 36, and Build Tools 35.0.1 and 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
+Install Git, Node.js 24, Python 3.11 or newer, JDK 21, Android SDK platforms 35 and 36, and Build Tools 35.0.1 and 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
 node prepare-native-source.mjs
@@ -14,8 +14,12 @@ npm ci --prefix android-native
 npm run build:apk --prefix android-native
 ```
 
-The preparation script checks out the original game source and artwork at commit `39ef6bf62a90c5047b0b6c7c3e5399e2f954d8`, applies `shared-game.patch`, and adds the Android target. It writes to a new directory. Pass a directory name to prepare another checkout.
+The preparation script checks out the original game source and artwork at commit `39ef6bf62a90c5047b0b6c7a6c3e5399e2f954d8`, applies `shared-game.patch`, and adds the Android target. It writes to a new directory. Pass a directory name to prepare another checkout.
 
-The development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The APK includes the shipping assets for offline play. Use the existing Android signing certificate and a higher version code for an in-place release update under `com.mernondna.rpg25d`.
+The development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The separate data packs are written to `game-source/android-native/asset-packs/`. GitHub Actions uploads the APK and the packs as separate artifacts.
+
+On first launch, choose **Download game files**. The app verifies the original download packs and reuses completed files if a download is interrupted. Play offline after installation.
+
+Use the existing Android signing certificate and a higher version code for an in-place release update under `com.mernondna.rpg25d`.
 
 Use Export Save Backup and Import Save Backup to transfer a journey. The browser edition builds separately in the [upstream repository](https://github.com/zukito1411/tales-of-leighneron-2-5d).
