@@ -34,7 +34,9 @@ jobs:
         run: node prepare-native-source.mjs
       - name: Ensure Android build tools are installed
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.1' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.1' 'build-tools;36.0.0' 'emulator' 'platform-tools'
+          "$ANDROID_HOME/emulator/emulator" -help > "$RUNNER_TEMP/emulator-help.txt"
+          grep -q 'usage: emulator' "$RUNNER_TEMP/emulator-help.txt"
       - name: Build the development APK and asset packs
         working-directory: game-source
         run: |
