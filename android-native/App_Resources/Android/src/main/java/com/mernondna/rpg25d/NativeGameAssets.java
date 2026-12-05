@@ -110,7 +110,9 @@ public final class NativeGameAssets {
         }
         gameDirectory = new File(cacheDirectory, "game-files-v1-" + version);
         files = manifest.getJSONObject("files");
-        store = new AssetPackStore(new File(cacheDirectory, "game-assets-v1"), manifest);
+        AssetPackStore opened = new AssetPackStore(new File(cacheDirectory, "game-assets-v1"), manifest);
+        opened.verifyCachedFiles();
+        store = opened;
     }
 
     private void linkFiles() throws Exception {

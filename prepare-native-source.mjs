@@ -25,7 +25,9 @@ try {
   const patch = join(root, 'shared-game.patch');
   git('apply', '--check', patch);
   git('apply', patch);
-  git('apply', join(root, 'startup-report.patch'));
+  const supportPatch = join(root, 'startup-report.patch');
+  git('apply', '--check', supportPatch);
+  git('apply', supportPatch);
   cpSync(join(root, 'android-native'), join(staging, 'android-native'), {
     recursive: true,
     filter: (path) => !['node_modules', 'generated', 'platforms', 'asset-packs'].includes(basename(path)),

@@ -154,10 +154,10 @@ index 3af8630..a0333a1 100644
              if(requested!=null&&requested.matches("bytes=\\d+-\\d*")){
 diff --git a/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
 new file mode 100644
-index 0000000..6e31e75
+index 0000000..3844869
 --- /dev/null
 +++ b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,251 @@
 +package com.mernondna.rpg25d;
 +
 +import android.system.Os;
@@ -169,6 +169,7 @@ index 0000000..6e31e75
 +import java.net.URL;
 +import java.security.MessageDigest;
 +import java.util.*;
++import java.util.concurrent.ConcurrentHashMap;
 +import java.util.zip.ZipEntry;
 +import java.util.zip.ZipInputStream;
 +
@@ -179,6 +180,7 @@ index 0000000..6e31e75
 +    private final JSONObject files;
 +    private final JSONArray packs;
 +    private final Map<String, Long> expected = new HashMap<>();
++    private final Set<String> damaged = ConcurrentHashMap.newKeySet();
 +
 +    public interface Progress {
 +        void update(long done, long total, String message);
@@ -231,7 +233,30 @@ index 0000000..6e31e75
 +    private boolean present(String hash) {
 +        File file = blob(hash);
 +        Long size = expected.get(hash);
-+        return size != null && file.isFile() && file.length() == size;
++        return size != null && !damaged.contains(hash) && file.isFile() && file.length() == size;
++    }
++
++    /** Check existing downloads once before the native app opens the game.
++     * A content-addressed filename and its length alone do not prove that
++     * a file left by a previous install still contains the verified bytes. */
++    public synchronized void verifyCachedFiles() throws Exception {
++        byte[] buffer = new byte[65536];
++        for (Map.Entry<String, Long> entry : expected.entrySet()) {
++            String hash = entry.getKey();
++            File file = blob(hash);
++            if (!file.isFile()) continue;
++            try {
++                if (file.length() == entry.getValue() && digest(file, buffer).equals(hash)) {
++                    damaged.remove(hash);
++                } else {
++                    damaged.add(hash);
++                }
++            } catch (InterruptedIOException interrupted) {
++                throw interrupted;
++            } catch (IOException unreadable) {
++                damaged.add(hash);
++            }
++        }
 +    }
 +
 +    private boolean needed(JSONObject pack) throws Exception {
@@ -248,7 +273,7 @@ index 0000000..6e31e75
 +            JSONObject pack = packs.getJSONObject(index);
 +            if (needed(pack)) bytes += pack.getLong("bytes");
 +        }
-+        return new JSONObject().put("bytes", bytes).put("ready", bytes == 0);
++        return new JSONObject().put("bytes", bytes).put("ready", bytes == 0).put("repair", !damaged.isEmpty());
 +    }
 +
 +    public boolean contains(String path) {
@@ -260,24 +285,33 @@ index 0000000..6e31e75
 +        return present(hash) ? blob(hash) : null;
 +    }
 +
-+    private static String digest(File file) throws Exception {
++    private static String digest(File file, byte[] buffer) throws Exception {
 +        MessageDigest digest = MessageDigest.getInstance("SHA-256");
 +        try (InputStream input = new FileInputStream(file)) {
-+            byte[] buffer = new byte[65536];
 +            for (int count; (count = input.read(buffer)) != -1;) {
 +                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
 +                digest.update(buffer, 0, count);
 +            }
 +        }
-+        StringBuilder result = new StringBuilder();
-+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 255));
-+        return result.toString();
++        return hex(digest.digest());
++    }
++
++    private static String hex(byte[] bytes) {
++        String digits = "0123456789abcdef";
++        char[] result = new char[bytes.length * 2];
++        for (int i = 0; i < bytes.length; i++) {
++            int value = bytes[i] & 255;
++            result[2 * i] = digits.charAt(value >>> 4);
++            result[2 * i + 1] = digits.charAt(value & 15);
++        }
++        return new String(result);
 +    }
 +
 +    public synchronized void install(Progress progress) throws Exception {
 +        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create game storage");
 +        long total = status().getLong("bytes");
 +        long done = 0;
++        byte[] buffer = new byte[65536];
 +        for (int index = 0; index < packs.length(); index++) {
 +            JSONObject pack = packs.getJSONObject(index);
 +            if (!needed(pack)) continue;
@@ -288,11 +322,11 @@ index 0000000..6e31e75
 +            long offset = part.isFile() ? part.length() : 0;
 +            if (offset < size) download(hash, part, offset, size, done, total, progress);
 +            progress.update(done + size, total, "Checking and unpacking game files");
-+            if (part.length() != size || !digest(part).equals(hash)) {
++            if (part.length() != size || !digest(part, buffer).equals(hash)) {
 +                part.delete();
 +                throw new IOException("Pack verification failed");
 +            }
-+            unpack(part, pack.getJSONArray("files"));
++            unpack(part, pack.getJSONArray("files"), buffer);
 +            part.delete();
 +            done += size;
 +            progress.update(done, total, "Game files ready");
@@ -340,11 +374,11 @@ index 0000000..6e31e75
 +        }
 +    }
 +
-+    private void unpack(File part, JSONArray entries) throws Exception {
++    private void unpack(File part, JSONArray entries, byte[] buffer) throws Exception {
 +        Set<String> allowed = new HashSet<>();
 +        for (int index = 0; index < entries.length(); index++) allowed.add(entries.getString(index));
++        MessageDigest digest = MessageDigest.getInstance("SHA-256");
 +        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(part))) {
-+            byte[] buffer = new byte[65536];
 +            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
 +                String hash = entry.getName();
 +                if (entry.isDirectory() || !allowed.remove(hash)) throw new IOException("Unexpected pack entry");
@@ -361,10 +395,12 @@ index 0000000..6e31e75
 +                            length += count;
 +                            if (length > size) throw new IOException("Asset exceeds expected size");
 +                            output.write(buffer, 0, count);
++                        digest.update(buffer, 0, count);
 +                        }
 +                    }
-+                    if (length != size || !digest(temporary).equals(hash)) throw new IOException("Asset verification failed");
++                    if (length != size || !hex(digest.digest()).equals(hash)) throw new IOException("Asset verification failed");
 +                    Os.rename(temporary.getAbsolutePath(), blob(hash).getAbsolutePath());
++                    damaged.remove(hash);
 +                } finally {
 +                    if (temporary.exists()) temporary.delete();
 +                }
@@ -434,7 +470,7 @@ index 9a8d7f1..6206e9c 100644
  writeFileSync('asset-packs/inventory.json',JSON.stringify(paths));
  execFileSync('python3',['scripts/pack-android-assets.py'],{stdio:'inherit'});
 diff --git a/src/App.tsx b/src/App.tsx
-index 91a1912..feb97bf 100644
+index 91a1912..85ce966 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -29,6 +29,9 @@ import {LevelUpNotice} from './components/LevelUpNotice';
@@ -447,7 +483,18 @@ index 91a1912..feb97bf 100644
  export default function App() {
    const [playing, setPlaying] = useState(false);
    // Continue must not write a checkpoint until Phaser has a playable world.
-@@ -144,18 +147,18 @@ export default function App() {
+@@ -44,8 +47,8 @@ export default function App() {
+ 
+   // Recover a failed/stalled startup once, disposing its Phaser instance before
+   // restoring the requested journey. Never autosave partial initialization.
+-  const retryColdStartup=()=>{
+-    if(startupRetryUsed||startupRecovering)return;
++  const retryColdStartup=(requested=false)=>{
++    if(startupRecovering||startupRetryUsed&&!requested)return;
+     console.warn('[startup] Retrying cold artwork load with the saved checkpoint');
+     setStartupRetryUsed(true);
+     setStartupRecovering(true);
+@@ -144,23 +147,32 @@ export default function App() {
      setMenuMessage(getSaveRecoveryNotice() ?? 'No saved game is available to continue.');
    };
  
@@ -470,12 +517,48 @@ index 91a1912..feb97bf 100644
      setStartupRetryUsed(false);
      setWorldReady(false);
      setPlaying(true);
-@@ -205,8 +208,10 @@ export default function App() {
-           setPlaying(false);
-           setCanContinue(hasSavedGame());
-         }} />
+   };
+ 
++  const leaveJourney=()=>{
++    mobileInput.reset();
++    setWorldReady(false);
++    setPlaying(false);
++    setStartupRecovering(false);
++    setMenuMessage(null);
++    setCanContinue(hasSavedGame());
++  };
++
+   const returnToHome=()=>{
+     // Only a fully initialized world can replace the stored checkpoint. Keep
+     // the live session available if saving fails instead of losing its progress.
+@@ -169,12 +181,8 @@ export default function App() {
+       useGameStore.getState().showToast('Please keep the game open. Save your progress or export a backup before returning home.');
+       return;
+     }
+-    mobileInput.reset();
+     useGameStore.getState().closePanel();
+-    setWorldReady(false);
+-    setPlaying(false);
+-    setMenuMessage(null);
+-    setCanContinue(hasSavedGame());
++    leaveJourney();
+   };
+ 
+   return (
+@@ -199,14 +207,12 @@ export default function App() {
+       if(event.target instanceof Element&&event.target.closest('.overlay-backdrop,.dialogue-wrap,.cinematic-presentation'))event.stopPropagation();
+     }}>
+       {playing ? <>
+-        <GameCanvas onReady={() => setWorldReady(true)} onRetry={retryColdStartup} retryAvailable={!startupRetryUsed} onExit={() => {
+-          // Unmount Phaser without saving a partially initialized world.
+-          setWorldReady(false);
+-          setPlaying(false);
+-          setCanContinue(hasSavedGame());
+-        }} />
 -        <HUD />
 -        <MobileControls />
++        <GameCanvas onReady={() => setWorldReady(true)} onRetry={() => retryColdStartup()}
++          onTryAgain={() => retryColdStartup(true)} retryAvailable={!nativeAndroid&&!startupRetryUsed} onExit={leaveJourney} />
 +        {(!nativeAndroid || worldReady) && <>
 +          <HUD />
 +          <MobileControls />
@@ -484,7 +567,7 @@ index 91a1912..feb97bf 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..6f83495 100644
+index f92dc3f..bf15f0a 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
 @@ -1,5 +1,4 @@
@@ -502,7 +585,40 @@ index f92dc3f..6f83495 100644
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -65,9 +66,19 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -22,7 +23,7 @@ const LOADING_QUOTES=[
+   '“Some compasses point toward unfinished stories.”',
+ ];
+ 
+-export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>void;onExit:()=>void;onRetry:()=>void;retryAvailable:boolean}) {
++export function GameCanvas({onReady,onExit,onRetry,onTryAgain,retryAvailable}:{onReady:()=>void;onExit:()=>void;onRetry:()=>void;onTryAgain:()=>void;retryAvailable:boolean}) {
+   const ref = useRef<HTMLDivElement>(null);
+   const [error,setError]=useState<string|null>(null);
+   const [graphicsRecovering,setGraphicsRecovering]=useState(false);
+@@ -31,8 +32,15 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+ 
+   useEffect(() => {
+     if (!ref.current) return;
++    const startup=new AbortController();
+     let game:Phaser.Game|undefined;
+     let recovering=false,disposed=false,failureReported=false;
++    const stopGame=()=>{
++      startup.abort();
++      const stopped=game;game=undefined;
++      if(window.__mernondnaGame===stopped)delete window.__mernondnaGame;
++      if(stopped)disposeGame(stopped);
++    };
+     const failed=(reason:unknown)=>{
+       if(disposed||recovering||failureReported||game?.registry.get('worldReady'))return;
+       failureReported=true;
+@@ -40,6 +48,7 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+       // Retry the same journey once; never loop forever or reset a saved game.
+       console.warn('[startup] Opening the world needs recovery:',reason);
+       if(retryAvailable){recovering=true;onRetry();return;}
++      if(nativeAndroid)stopGame();
+       setError('Your journey could not be opened just now. Please try again. No saved progress was replaced during loading.');
+     };
+     const onError=(event:ErrorEvent)=>{
+@@ -65,9 +74,21 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
      };
      window.addEventListener('keydown',onInteractKey);
      // Also serialize manual menu re-entry and React's development remounts.
@@ -511,7 +627,10 @@ index f92dc3f..6f83495 100644
 +      if(disposed||recovering)return;
 +      const {createMernondnaGame}=await import('../game/MernondnaGame');
        if(disposed||recovering)return;
-       game=createMernondnaGame(canvasHost);
+-      game=createMernondnaGame(canvasHost);
++      const createdGame=await createMernondnaGame(canvasHost,startup.signal);
++      if(disposed||recovering){disposeGame(createdGame);return;}
++      game=createdGame;
 +      if(nativeAndroid){
 +        let reportedStage:unknown;
 +        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>{
@@ -523,7 +642,7 @@ index f92dc3f..6f83495 100644
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
-@@ -79,7 +90,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -79,7 +100,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
        setGraphicsRecovering(current=>current===restoring?current:restoring);
        if(restoring){lastAdvance=Date.now();return;}
        const presentationError=game.registry.get('presentationError');
@@ -536,7 +655,7 @@ index f92dc3f..6f83495 100644
        const assetError=game.registry.get('assetError');
        if(typeof assetError==='string'){failed(new Error(assetError));return;}
        const progress=game.registry.get('loadingProgress');
-@@ -94,6 +109,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -94,6 +119,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
@@ -545,14 +664,42 @@ index f92dc3f..6f83495 100644
          }
        }
        if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
-@@ -146,6 +163,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -117,8 +144,7 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+           {ready,progress:nextProgress,stage:nextStage};
+       });
+     },100);
+-    return () => {disposed=true;window.clearInterval(readinessPoll);window.removeEventListener('error',onError);window.removeEventListener('unhandledrejection',onRejection);window.removeEventListener('keydown',onInteractKey);document.removeEventListener('visibilitychange',onVisible);
+-      if (window.__mernondnaGame === game) delete window.__mernondnaGame; if(game)disposeGame(game); };
++    return () => {disposed=true;window.clearInterval(readinessPoll);window.removeEventListener('error',onError);window.removeEventListener('unhandledrejection',onRejection);window.removeEventListener('keydown',onInteractKey);document.removeEventListener('visibilitychange',onVisible);stopGame();};
+   }, []);
+ 
+   useEffect(()=>{
+@@ -130,7 +156,9 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+     return ()=>window.clearInterval(timer);
+   },[loading.ready,error]);
+ 
+-  const progress=Math.round(Math.min(.92,Math.max(0,loading.progress*.92))*100);
++  const progress=Math.round(Math.max(0,nativeAndroid?Math.min(.99,loading.progress):Math.min(.92,loading.progress*.92))*100);
++  const loadingMessage=!nativeAndroid?'Preparing your journey…':progress<79?'Preparing artwork…':
++    progress<93?'Getting the scenery ready…':'Opening your journey…';
+   return <><div ref={ref} className="game-canvas" aria-label="Mernodna game world"/>
+     {!loading.ready&&!error&&<div className="game-loading" role="status" aria-live="polite">
+       <TitleArtwork/>
+@@ -140,12 +168,12 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+           <span className="game-loading-fill" style={{width:`${progress}%`}}/>
+           <span className="game-loading-percentage" aria-hidden="true">{progress}%</span>
+         </div>
+-        <small className="game-loading-stage" aria-live="polite" style={{opacity:.75,fontSize:12,letterSpacing:'.02em'}}>Preparing your journey…</small>
++        <small className="game-loading-stage" aria-live="polite" style={{opacity:.75,fontSize:12,letterSpacing:'.02em'}}>{loadingMessage}</small>
+       </div>
+       <div className="game-loading-recovery">
          <button type="button" onClick={onExit}>Return to Main Menu</button>
        </div>
      </div>}
 -    {graphicsRecovering&&!error&&<div className="startup-failure" role="status" aria-live="polite"><h2>Restoring your view</h2><p>Your journey is paused while the graphics recover.</p><GraphicsReportControls/><button onClick={onExit}>Return to Main Menu</button></div>}
 -    {error&&<div className="startup-failure" role="alert"><h2>Your journey is waiting</h2><p>{error}</p><button onClick={()=>window.location.reload()}>Try again</button><button onClick={()=>{void refreshOfflineGameFiles();}}>Refresh game files (keeps save)</button><div className="game-recovery-controls"><SaveTransferControls exportOnly storedOnly/><GraphicsReportControls/><button onClick={onExit}>Return to Main Menu</button></div></div>}</>;
 +    {graphicsRecovering&&!error&&<div className="startup-failure" role="status" aria-live="polite"><h2>Restoring your view</h2><p>Your journey is paused while the graphics recover.</p>{!nativeAndroid&&<GraphicsReportControls/>}<button onClick={onExit}>Return to Main Menu</button></div>}
-+    {error&&<div className="startup-failure" role="alert"><h2>Your journey is waiting</h2><p>{error}</p><button onClick={()=>window.location.reload()}>Try again</button>{!nativeAndroid&&<button onClick={()=>{void refreshOfflineGameFiles();}}>Refresh game files (keeps save)</button>}<div className="game-recovery-controls"><SaveTransferControls exportOnly storedOnly/>{!nativeAndroid&&<GraphicsReportControls/>}<button onClick={onExit}>Return to Main Menu</button></div></div>}</>;
++    {error&&<div className="startup-failure" role="alert"><h2>Your journey is waiting</h2><p>{error}</p><button onClick={nativeAndroid?onTryAgain:()=>window.location.reload()}>Try again</button>{!nativeAndroid&&<button onClick={()=>{void refreshOfflineGameFiles();}}>Refresh game files (keeps save)</button>}<div className="game-recovery-controls"><SaveTransferControls exportOnly storedOnly/>{!nativeAndroid&&<GraphicsReportControls/>}<button onClick={onExit}>Return to Main Menu</button></div></div>}</>;
  }
 diff --git a/src/components/GraphicsEffectsControl.tsx b/src/components/GraphicsEffectsControl.tsx
 index be2572f..f41d00f 100644
@@ -799,29 +946,52 @@ index 7c18d63..7114dc7 100644
    background: transparent !important;
    background-image: none !important;
 diff --git a/src/game/MernondnaGame.ts b/src/game/MernondnaGame.ts
-index d6f12ef..a8d2cb5 100644
+index d6f12ef..880ae3e 100644
 --- a/src/game/MernondnaGame.ts
 +++ b/src/game/MernondnaGame.ts
-@@ -5,6 +5,8 @@ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
- import {ThreePresentation} from './presentation25d/ThreePresentation';
+@@ -1,10 +1,16 @@
+ import Phaser from 'phaser';
++import {registerPlugin} from '@capacitor/core';
+ import { BootScene } from './scenes/BootScene';
+ import { WorldScene } from './scenes/WorldScene';
+ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
+-import {ThreePresentation} from './presentation25d/ThreePresentation';
++import {ThreePresentation,type PresentationSurface} from './presentation25d/ThreePresentation';
  import {GAME_FPS_CONFIG} from './systems/framePacing';
  
 +declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++interface AndroidGameDisplay {
++  prepare(parent:HTMLElement,width:number,height:number,signal:AbortSignal):Promise<PresentationSurface>;
++}
 +
  function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
    let pending=0,stopped=false;
    let densityQuery:MediaQueryList|undefined;
-@@ -36,10 +38,17 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+@@ -34,12 +40,29 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+   });
+ }
  
- export function createMernondnaGame(parent: HTMLElement) {
+-export function createMernondnaGame(parent: HTMLElement) {
++export async function createMernondnaGame(parent:HTMLElement,signal:AbortSignal) {
    const size=backingSize(parent.clientWidth,parent.clientHeight,window.devicePixelRatio);
+-  return new Phaser.Game({
 +  let canvas:HTMLCanvasElement|undefined;
++  let presentationSurface:PresentationSurface|undefined;
++  let presentationOwnsSurface=false;
++  const removeSurfaces=()=>{presentationSurface?.canvas.remove();canvas?.remove();};
 +  if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__){
 +    const view=document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
 +    if(!(view instanceof HTMLCanvasElement))throw new Error('The Android game surface could not be created.');
 +    canvas=view;
++    // Keep Phaser's preparation canvas underneath the displayed 2.5D surface.
++    parent.append(canvas);
++    try {
++      const display=registerPlugin<AndroidGameDisplay>('GameDisplay');
++      presentationSurface=await display.prepare(parent,size.width,size.height,signal);
++    }catch(error){removeSurfaces();throw error;}
 +  }
-   return new Phaser.Game({
++  if(signal.aborted){removeSurfaces();throw new Error('Game startup was cancelled.');}
++  const config:Phaser.Types.Core.GameConfig={
      // Canvas remains an asset/vector preparation backend. ThreePresentation
      // replaces its world render call; physics and gameplay run exactly once.
      type: Phaser.CANVAS,
@@ -829,6 +999,34 @@ index d6f12ef..a8d2cb5 100644
      // Submit a game frame on every browser rAF (up to screen refresh).
      // The nominal target is a timing reference, not an FPS ceiling.
      // Arcade physics below remains independently fixed at 60 Hz.
+@@ -64,8 +87,12 @@ export function createMernondnaGame(parent: HTMLElement) {
+       preBoot:game=>{game.registry.set(RENDER_DENSITY_KEY,size.density);},
+       postBoot:game=>{
+         followDisplaySize(game,parent);
+-        try{new ThreePresentation(game,parent);}
++        try{
++          new ThreePresentation(game,parent,presentationSurface);
++          presentationOwnsSurface=true;
++        }
+         catch(error){
++          presentationSurface?.canvas.remove();
+           game.registry.set('assetError','The 2.5D graphics could not be initialized. This version requires WebGL 2.');
+           console.error('[2.5d] Renderer initialization failed',error);
+         }
+@@ -87,5 +114,12 @@ export function createMernondnaGame(parent: HTMLElement) {
+       roundPixels: true,
+       antialiasGL: true,
+     },
+-  });
++  };
++  try {
++    const game=new Phaser.Game(config);
++    if(presentationSurface)game.events.once(Phaser.Core.Events.DESTROY,()=>{
++      if(!presentationOwnsSurface)removeSurfaces();
++    });
++    return game;
++  }catch(error){removeSurfaces();throw error;}
+ }
 diff --git a/src/game/presentation25d/renderDiagnostics.ts b/src/game/presentation25d/renderDiagnostics.ts
 index d220bea..8d4c826 100644
 --- a/src/game/presentation25d/renderDiagnostics.ts
@@ -849,7 +1047,7 @@ index d220bea..8d4c826 100644
    catch{/* Private storage may be restricted. Current session still receives the event. */}
    window.dispatchEvent(new CustomEvent(FRAME_DIAGNOSTICS_EVENT,{detail:enabled}));
 diff --git a/src/game/scenes/BootScene.ts b/src/game/scenes/BootScene.ts
-index 13d6da8..1fd4b09 100644
+index 13d6da8..e372915 100644
 --- a/src/game/scenes/BootScene.ts
 +++ b/src/game/scenes/BootScene.ts
 @@ -2,7 +2,7 @@ import {PAINTED_MODEL_ATLASES} from '../presentation25d/PaintedMaterials';
@@ -904,7 +1102,7 @@ index 13d6da8..1fd4b09 100644
      this.registry.set('loadingStage','Loading artwork');
 -    this.load.on('progress',(progress:number)=>this.registry.set('loadingProgress',progress));
 +    this.load.on('progress',(progress:number)=>{
-+      if(this.startupPhase!=='preparing')this.registry.set('loadingProgress',progress);
++      if(this.startupPhase!=='preparing')this.registry.set('loadingProgress',nativeAndroid?.18*progress:progress);
 +    });
      this.load.on('loaderror', (file: Phaser.Loader.File) => {
        this.registry.set('loadingLastAsset',String(file.key)+' (load error)');
@@ -1055,7 +1253,15 @@ index 13d6da8..1fd4b09 100644
            loaded.add(pixelPath);
          }
  
-@@ -581,11 +651,13 @@ export class BootScene extends Phaser.Scene {
+@@ -551,6 +621,7 @@ export class BootScene extends Phaser.Scene {
+           if(this.textures.exists(`source:${path}`))this.textures.remove(`source:${path}`);
+         }
+       }
++      if(nativeAndroid&&this.startupPhase==='preparing')this.registry.set('loadingProgress',.26+.36*sheetsPrepared/totalSheets);
+       if(sheetsPrepared%2===0)await this.yieldArtworkFrame();
+     }
+     return loaded;
+@@ -581,11 +652,13 @@ export class BootScene extends Phaser.Scene {
      if (this.failures.length) {
        const message = `Art could not load:\n${this.failures.join('\n')}\nCheck public/assets and the pack manifests, then reload.`;
        this.registry.set('assetError', message);
@@ -1074,7 +1280,18 @@ index 13d6da8..1fd4b09 100644
        return;
      }
      this.registry.set('loadingStage','Preparing essential artwork');
-@@ -610,6 +682,10 @@ export class BootScene extends Phaser.Scene {
+@@ -596,8 +669,10 @@ export class BootScene extends Phaser.Scene {
+     prepareCombatArtEffects(this,DISTINCT_EFFECT_TEXTURE,'distinct-art-effect');
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
++    let citizensPrepared=0;
+     for(const culture of citizenArtBatches(this)){
+       this.registry.set('loadingStage',`Preparing citizens · ${culture}`);
++      if(nativeAndroid)this.registry.set('loadingProgress',.18+.08*++citizensPrepared/CITIZEN_SOURCES.length);
+       await this.yieldArtworkFrame();
+       if(!this.startupActive())return;
+     }
+@@ -610,6 +685,10 @@ export class BootScene extends Phaser.Scene {
        }
      }finally{swordArt.return();}
  
@@ -1085,7 +1302,7 @@ index 13d6da8..1fd4b09 100644
      prepareVehicleArt(this);
      prepareDragonBreathArt(this);
      await this.yieldArtworkFrame();
-@@ -617,35 +693,81 @@ export class BootScene extends Phaser.Scene {
+@@ -617,35 +696,84 @@ export class BootScene extends Phaser.Scene {
      const loaded=await this.prepareRegisteredSheets();
      if(!this.startupActive())return;
  
@@ -1102,6 +1319,7 @@ index 13d6da8..1fd4b09 100644
      prepareWoodlandBirdArt(this);
      prepareCoastalGullArt(this);
 -    prepareOrcRaiderCombatArt(this);
++    if(nativeAndroid)this.registry.set('loadingProgress',.64);
 +    this.registry.set('loadingStage','Preparing raider combat');
 +    if(nativeAndroid){
 +      this.queueEnemyArtwork();
@@ -1132,6 +1350,7 @@ index 13d6da8..1fd4b09 100644
 +      if(!await this.loadQueuedArtwork())return;
 +    }
 +    directionalEnemyAnimations.push(...prepareVarkhulArt(this));
++    if(nativeAndroid)this.registry.set('loadingProgress',.69);
 +    this.registry.set('loadingStage','Preparing bandit combat');
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
@@ -1162,6 +1381,7 @@ index 13d6da8..1fd4b09 100644
      prepareBoatswainArt(this);
      prepareGoblinArt(this);
      preparePirateFlagshipArt(this);
++    if(nativeAndroid)this.registry.set('loadingProgress',.74);
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
 +    if(nativeAndroid){
@@ -1171,6 +1391,30 @@ index 13d6da8..1fd4b09 100644
      const directionalNpcIdles=prepareNpcDirectionalIdleArt(this);
      const npcWalkAnimations:SpriteAnimation[]=[];
      for(const clips of npcWalkArtBatches(this)){
+@@ -695,6 +823,7 @@ export class BootScene extends Phaser.Scene {
+       });
+     }
+     prepareSlashWeaponEffect(this);
++    if(nativeAndroid)this.registry.set('loadingProgress',.79);
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
+     // All derived layers are ready. Repack runtime atlases with clear sampling
+@@ -710,6 +839,7 @@ export class BootScene extends Phaser.Scene {
+         // Palette indices address atlas pixels; cache them after final packing.
+         applySkillWeaponPalette(this,key,undefined,true);
+       }
++      if(nativeAndroid)this.registry.set('loadingProgress',.79+.1*optimized/atlasKeys.length);
+       if(optimized%3===0)await this.yieldArtworkFrame();
+     }
+     if(!this.startupActive())return;
+@@ -724,6 +854,7 @@ export class BootScene extends Phaser.Scene {
+       }
+     }
+     this.registry.set('loadingStage','Preparing world');
++    if(nativeAndroid)this.registry.set('loadingProgress',.93);
+     this.startupPhase='world';
+     this.scene.start('world');
+   }
 diff --git a/src/game/scenes/WorldScene.ts b/src/game/scenes/WorldScene.ts
 index 90d24b3..9431e6e 100644
 --- a/src/game/scenes/WorldScene.ts
@@ -1330,3 +1574,249 @@ index aa9bb81..78002a9 100644
 +  if(nativeAndroid)texture.refresh();else texture.update();
 +  isolated.add(texture);source.width=source.height=1;
  }
+diff --git a/src/game/presentation25d/ThreePresentation.ts b/src/game/presentation25d/ThreePresentation.ts
+index 6975eb9..a9599fe 100644
+--- a/src/game/presentation25d/ThreePresentation.ts
++++ b/src/game/presentation25d/ThreePresentation.ts
+@@ -102,6 +102,14 @@ function sceneWhiteSource(scene:Phaser.Scene){return scene.textures.getFrame('__
+ /** Presentation adapter for the complete existing game. The original scene
+  * remains the sole owner of time, physics, AI, streaming, combat and saves.
+  * CanvasRenderer prepares existing art; only Three.js draws the world. */
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
++
++export interface PresentationSurface {
++  canvas:HTMLCanvasElement;
++  context:WebGL2RenderingContext;
++}
++
+ export class ThreePresentation {
+   private readonly renderer:WebGLRenderer;
+   private gpuTimer:GpuTimer;
+@@ -212,7 +220,7 @@ export class ThreePresentation {
+   private previousCacheSample:{at:number;coldCreates:number;pressureEvictions:number;pressureRecreates:number;sourceDisposals:number;preparedUploads:number;renderUploads:number}|null=null;
+   private readonly onDiagnosticChange=(event:Event)=>{this.frameDiagnostics=(event as CustomEvent<boolean>).detail;this.frameTiming.reset();this.cameraMotionProfiler.reset();this.cameraMotionStats=undefined;this.lastPresentedAt=0;this.timingFrame=-1;this.previousCacheSample=null;this.diagnosticAt=0;this.game.registry.set('presentationDiagnostics',this.frameDiagnostics);this.syncDiagnosticsPanel();};
+ 
+-  constructor(private readonly game:Phaser.Game,parent:HTMLElement){
++  constructor(private readonly game:Phaser.Game,parent:HTMLElement,surface?:PresentationSurface){
+     if(!(game.renderer instanceof Phaser.Renderer.Canvas.CanvasRenderer))throw new Error('2.5D requires the Phaser canvas compatibility backend');
+     this.native=game.renderer;this.originalRender=this.native.render;this.rasters=new RasterCache(this.native);
+     // On tile-based mobile GPUs default framebuffer MSAA can duplicate
+@@ -221,7 +229,7 @@ export class ThreePresentation {
+     // World rendering uses the existing FXAA compositor. An additional mobile
+     // default-framebuffer MSAA allocation does not antialias that world FBO.
+     const mobile=/(Android|iPhone|iPad|iPod)/i.test(navigator.userAgent);
+-    this.renderer=new WebGLRenderer({alpha:false,antialias:!mobile&&getEffectsQuality()!=='low',powerPreference:'high-performance'});
++    this.renderer=new WebGLRenderer({alpha:false,antialias:!mobile&&getEffectsQuality()!=='low',powerPreference:'high-performance',...surface});
+     this.renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{
+       if(this.contextLost||gl.isContextLost())return;
+       this.reportGraphicsFault('shader-error',{program:gl.getProgramInfoLog(program)?.slice(0,4000),
+@@ -256,12 +264,12 @@ export class ThreePresentation {
+       ()=>this.game.scene.getScenes(true).some(scene=>(scene as PresentationScene).presentationControlsEnabled===true));
+     this.firstPersonWeapon=new FirstPersonWeapon(this.renderer);
+     this.firstPersonFeedback=new FirstPersonFeedback(parent);
+-    this.shaderWarmup=new ShaderWarmup(this.renderer,this.orbit.camera,this.elevation,this.atmosphere);
++    this.shaderWarmup=new ShaderWarmup(this.renderer,this.orbit.camera,this.elevation,this.atmosphere,!nativeAndroid);
+     this.shaderWarmup.queueOptional([
+       ...this.gpuClouds.warmupObjects(),...this.gpuWater.warmupObjects(),...this.gpuWeather.warmupObjects(),
+       ...this.gpuNight.warmupObjects(),...this.gpuLightning.warmupObjects(),
+     ]);
+-    this.preparePrograms(Promise.all([this.shaderWarmup.ready,this.volcano.preparePrograms(this.renderer,this.orbit.camera)]).then(()=>{}));
++    this.preparePrograms();
+     bindResourcePreparation(game,{
+       request:source=>{this.textures.request(source,this.frame);},warm:source=>this.textures.prefetch(source,this.frame),ready:source=>this.textures.ready(source),
+       objectReady:object=>this.modelGeometry.prepare(object.getData(PRESENTATION_HINT) as PresentationHint|undefined,frameWork(this.game)),
+@@ -303,7 +311,8 @@ export class ThreePresentation {
+     this.gpuTimer.poll();
+     const adaptive=getGraphicEffects().adaptiveResolution;
+     const sampleGpu=(this.frameDiagnostics||adaptive)&&this.frame%(this.frameDiagnostics?4:12)===0;
+-    this.textures.prepare(this.renderer,work);
++    const starting=nativeAndroid&&this.game.registry.get('worldReady')!==true;
++    this.textures.prepare(this.renderer,work,starting);
+     this.renderer.info.reset();
+     this.native.emit(Phaser.Renderer.Events.RENDER,scene,camera);
+     const presentation=scene as PresentationScene,density=renderDensity(scene);
+@@ -363,7 +372,8 @@ export class ThreePresentation {
+       this.game.registry.set('presentationInitialViewReady',false);
+       this.game.registry.set('loadingStage','Preparing terrain relief');
+       const started=performance.now(),allowance=work.remaining('elevation',1.8);
+-      this.elevation.preload(this.orbit.bounds,true,allowance);
++      this.elevation.preload(this.orbit.bounds,true,starting?Math.max(1,allowance):allowance);
++      if(starting)this.game.registry.set('loadingProgress',.96+.03*this.elevation.initialProgress);
+       work.charge('elevation',started);
+       return;
+     }
+@@ -1202,10 +1212,16 @@ export class ThreePresentation {
+     this.game.registry.set('presentationError','The graphics could not be prepared. Return to the menu and reopen your save.');
+     this.game.loop.sleep();
+   }
+-  private preparePrograms(world:Promise<void>,restoring=false){
++  private preparePrograms(restoring=false){
+     const epoch=++this.preparationEpoch;this.programsReady=false;
+     this.game.registry.set('presentationProgramsReady',false);
+-    void Promise.all([world,this.postFX.warm(this.renderer)]).then(()=>{
++    // Android compiles the programs needed by its first visible frame. Its
++    // loading screen should not wait on unused effects or a driver poll.
++    const preparation=nativeAndroid?Promise.resolve():Promise.all([
++      restoring?this.shaderWarmup.compile(this.renderer,this.orbit.camera):this.shaderWarmup.ready,
++      this.volcano.preparePrograms(this.renderer,this.orbit.camera),this.postFX.warm(this.renderer),
++    ]);
++    void preparation.then(()=>{
+       if(this.stopped||this.contextLost||epoch!==this.preparationEpoch)return;
+       if(this.game.registry.get('presentationError'))return;
+       this.programsReady=true;this.game.registry.set('presentationProgramsReady',true);
+@@ -1240,11 +1256,13 @@ export class ThreePresentation {
+     // meshes and gameplay survive; their GPU residency fences do not.
+     this.gpuTimer=new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
+     this.textures.invalidate();
+-    try{this.preparePrograms(Promise.all([this.shaderWarmup.compile(this.renderer,this.orbit.camera),this.volcano.preparePrograms(this.renderer,this.orbit.camera)]).then(()=>{}),true);}
++    try{this.preparePrograms(true);}
+     catch(error){this.failPresentation(error);}
+   };
+   destroy(){
+     if(this.stopped)return;this.stopped=true;
++    const canvas=this.renderer.domElement;
++    try {
+     window.removeEventListener(FRAME_DIAGNOSTICS_EVENT,this.onDiagnosticChange);
+     this.diagnosticsPanel?.remove();this.diagnosticsPanel=null;this.diagnosticsParent=null;
+     this.game.events.off(GAME_DISPOSING,this.destroy,this);this.game.events.off(Phaser.Core.Events.DESTROY,this.destroy,this);
+@@ -1253,14 +1271,16 @@ export class ThreePresentation {
+     if(this.game.input.mouse&&this.originalMouseEnabled!==undefined)this.game.input.mouse.enabled=this.originalMouseEnabled;
+     if(this.game.input.touch&&this.originalTouchEnabled!==undefined)this.game.input.touch.enabled=this.originalTouchEnabled;
+     this.preparationEpoch++;this.recoveryDeadline.clear();this.shaderWarmup.destroy();
+-    const canvas=this.renderer.domElement;canvas.removeEventListener('webglcontextlost',this.onContextLost);canvas.removeEventListener('webglcontextrestored',this.onContextRestored);this.orbit.destroy();clearPresentationView(this.game);
++    canvas.removeEventListener('webglcontextlost',this.onContextLost);canvas.removeEventListener('webglcontextrestored',this.onContextRestored);this.orbit.destroy();clearPresentationView(this.game);
+     for(const batch of this.batches.values())batch.destroy();this.batches.clear();
+     this.modelGeometry.destroy();releaseLifeTreeGeometry();this.volcano.destroy();this.gpuNight.destroy();this.gpuWeather.destroy();this.gpuLightning.destroy();this.gpuWater.destroy();this.gpuClouds.destroy();this.gpuShadows.destroy();this.sky.destroy();
+     clearResourcePreparation(this.game);releaseFrameWork(this.game);this.gpuTimer.destroy();
+     this.firstPersonWeapon.destroy();this.firstPersonFeedback.destroy();this.firstPersonPlayer=undefined;
+-    this.budget.destroy();this.postFX.destroy();this.elevation.destroy();this.rasters.destroy();this.textures.destroy();this.renderer.dispose();this.renderer.forceContextLoss();canvas.remove();
++    this.budget.destroy();this.postFX.destroy();this.elevation.destroy();this.rasters.destroy();this.textures.destroy();this.renderer.dispose();
++    if(!nativeAndroid)this.renderer.forceContextLoss();
+     this.effectGeometry.dispose();this.flash.material.dispose();this.fade.material.dispose();
+     this.drawnSprites=new WeakMap();this.foregroundAlpha=new WeakMap();this.foreground.clear();
+     this.hits.length=0;this.pickable.length=0;this.transform.destroy();this.parentTransform.destroy();
++    } finally {canvas.remove();}
+   }
+ }
+diff --git a/src/game/presentation25d/ElevationField.ts b/src/game/presentation25d/ElevationField.ts
+index 4dbde1f..9efe646 100644
+--- a/src/game/presentation25d/ElevationField.ts
++++ b/src/game/presentation25d/ElevationField.ts
+@@ -21,7 +21,7 @@ export class ElevationField {
+   readonly heightRange:TerrainHeightRange={min:0,max:0};
+   private pending:{
+     centerX:number;centerY:number;left:number;top:number;
+-    pixels:Float32Array;range:TerrainHeightRange;steps:Generator<void,void>
++    pixels:Float32Array;range:TerrainHeightRange;steps:Generator<void,void>;slices:number;
+   }|undefined;
+   readonly texture=new DataTexture(this.pixels,TEXTURE_SIZE,TEXTURE_SIZE,RedFormat,FloatType);
+   readonly uniforms={heightMap:{value:this.texture},heightBounds:{value:new Vector4(0,0,CELL,CELL)},heightEnabled:{value:false}};
+@@ -32,6 +32,10 @@ export class ElevationField {
+     this.columns=0;this.pending=undefined;this.heightRange.min=this.heightRange.max=0;
+   }
+   get initialized(){return this.columns>0;}
++  get initialProgress(){
++    const slicesPerRow=Math.floor(TEXTURE_SIZE/16)+1;
++    return this.initialized?1:(this.pending?.slices??0)/(TEXTURE_SIZE*slicesPerRow);
++  }
+   private vertex(x:number,y:number){
+     return this.field.vertex(x,y);
+   }
+@@ -84,7 +88,7 @@ export class ElevationField {
+     if(target.x===this.centerX&&target.y===this.centerY)return;
+     const half=(TEXTURE_SIZE-1)*CELL/2,pixels=new Float32Array(this.pixels.length),range={min:Infinity,max:-Infinity};
+     this.pending={centerX:target.x,centerY:target.y,left:target.x-half,top:target.y-half,
+-      pixels,range,steps:this.build(target.x-half,target.y-half,pixels,range)};
++      pixels,range,steps:this.build(target.x-half,target.y-half,pixels,range),slices:0};
+   }
+   /** One short, measured slice after presentation; expensive height queries
+    * never rebuild a texture synchronously in response to yaw or pitch. */
+@@ -97,6 +101,7 @@ export class ElevationField {
+         this.publish(job.centerX,job.centerY,job.pixels,job.range);
+         this.pending=undefined;break;
+       }
++      job.slices++;
+       if(performance.now()>=deadline)break;
+     }
+   }
+diff --git a/src/game/presentation25d/ShaderWarmup.ts b/src/game/presentation25d/ShaderWarmup.ts
+index 79d6af6..19fdc25 100644
+--- a/src/game/presentation25d/ShaderWarmup.ts
++++ b/src/game/presentation25d/ShaderWarmup.ts
+@@ -15,7 +15,7 @@ export class ShaderWarmup {
+   private optionalWorld=false;
+   private disposed=false;private optional:Object3D[]=[];private optionalIndex=0;private optionalBusy=false;private optionalEpoch=0;private optionalObject:Object3D|undefined;private optionalParallel:boolean|undefined;
+   readonly ready:Promise<void>;
+-  constructor(renderer:WebGLRenderer,camera:Camera,elevation:ElevationField,atmosphere:DistanceAtmosphere){
++  constructor(renderer:WebGLRenderer,camera:Camera,elevation:ElevationField,atmosphere:DistanceAtmosphere,eager=true){
+     this.texture.needsUpdate=true;
+     this.batches.push(new SpriteBatch(this.scene,this.texture,false,false,0,[],false,true,true,true,false,elevation,4,atmosphere));
+     this.batches.push(new SpriteBatch(this.scene,this.texture,false,false,0,[],false,false,true,false,false,elevation,false,atmosphere));
+@@ -28,7 +28,7 @@ export class ShaderWarmup {
+     // tiny shared programs avoids driver compilation on the first attack.
+     for(const kind of ['slash','wave'] as const)this.batches.push(new SpriteBatch(this.scene,this.texture,true,false,1,[],false,false,false,false,false,elevation,false,atmosphere,
+       false,false,undefined,false,undefined,undefined,true,false,()=>createCombatEffectGeometry(kind,false)));
+-    this.ready=this.compile(renderer,camera);
++    this.ready=eager?this.compile(renderer,camera):Promise.resolve();
+   }
+   async compile(renderer:WebGLRenderer,camera:Camera){
+     if(this.disposed)return;
+diff --git a/src/game/presentation25d/TextureCache.ts b/src/game/presentation25d/TextureCache.ts
+index 8bc4fa8..ab5246a 100644
+--- a/src/game/presentation25d/TextureCache.ts
++++ b/src/game/presentation25d/TextureCache.ts
+@@ -207,8 +207,10 @@ export class TextureCache {
+     this.pending.clear();this.required.clear();
+     for(const entry of this.entries.values()){entry.uploadedVersion=-1;entry.texture.needsUpdate=true;}
+   }
+-  prepare(renderer:WebGLRenderer,work:FrameWorkBudget){
+-    if(work.remaining('upload')<=0)return;
++  prepare(renderer:WebGLRenderer,work:FrameWorkBudget,starting=false){
++    // Startup waits on required uploads. Give them one slot per frame even
++    // when terrain or actor preparation has spent the background budget.
++    if(starting ? this.required.size===0 : work.remaining('upload')<=0)return;
+     // A GL upload is atomic. Do at most one cold/dirty source here, before it
+     // becomes visible; never claim that initTexture itself is asynchronous.
+     for(const source of this.required.size?this.required:this.pending){
+diff --git a/src/game/systems/gameLifetime.ts b/src/game/systems/gameLifetime.ts
+index 7282e30..ae2c0d5 100644
+--- a/src/game/systems/gameLifetime.ts
++++ b/src/game/systems/gameLifetime.ts
+@@ -1,5 +1,8 @@
+ import type Phaser from 'phaser';
+ 
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
++
+ export const GAME_DISPOSING='mernondna-game-disposing';
+ const disposing=new WeakSet<Phaser.Game>();
+ const pendingDestruction=new Set<Promise<void>>();
+@@ -24,7 +27,8 @@ export async function waitForGameDisposal(){
+ export function disposeGame(game:Phaser.Game){
+  if(disposing.has(game))return;
+  disposing.add(game);
+- const finished=new Promise<void>(resolve=>game.events.once('destroy',resolve));
++ let destroyed=false;
++ const finished=new Promise<void>(resolve=>game.events.once('destroy',()=>{destroyed=true;resolve();}));
+  pendingDestruction.add(finished);
+  // DESTROY fires before renderer cleanup; promise continuations run only after
+  // Phaser has returned from that complete destruction stack.
+@@ -32,6 +36,17 @@ export function disposeGame(game:Phaser.Game){
+  try{game.events.emit(GAME_DISPOSING);}
+  catch(error){console.warn('[shutdown] Immediate load cancellation failed:',error);}
+  game.destroy(true);
++ if(nativeAndroid){
++  game.loop.sleep();
++  // A surface that has stopped presenting cannot provide the next rAF. Run
++  // Phaser's pending-destroy step from a task after the current JS stack.
++  window.setTimeout(()=>{
++   if(destroyed)return;
++   try{game.step(performance.now(),0);}
++   catch(error){console.warn('[shutdown] Could not release the previous journey:',error);}
++  },0);
++  return;
++ }
+  // A sleeping engine has no next frame to consume its destroy request.
+  // Use Phaser's public loop API, not its private runDestroy/pendingDestroy.
+  if(game.isRunning&&!game.loop.running)game.loop.wake();

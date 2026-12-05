@@ -9,8 +9,8 @@ import { installDom } from './native-dom';
 import { adaptNativeCss } from './native-css';
 import { installNativeAssetLoading } from './local-fetch';
 import { renderApp } from './renderer';
+import { installStartupReports, StartupReportScreen } from './startup-report';
 import { AssetDownloadScreen, nativeDownloads, StartupSplash } from './native-downloads';
-import { installStartupStage, StartupReportScreen } from './startup-report';
 import baseStyles from '../../src/styles.css';
 import fantasyStyles from '../../src/fantasy-ui.css';
 import mapStyles from '../../src/map-layout-fix.css';
@@ -45,17 +45,23 @@ const gameStyles = [
 ];
 
 function showStartupError(error) {
+  window.__leighneronRecordStartupFailure?.({
+    source: 'android-startup',
+    error: { message: String(error?.message ?? error).slice(0, 2500), stack: String(error?.stack ?? '').slice(0, 6000) },
+  });
   console.error('[android startup]', error?.stack ?? error);
   if (recovering) return;
   recovering = true;
   // React may report an error while committing the previous screen.
-  setTimeout(async () => {
+  setTimeout(() => {
+    const unmount = dispose;
+    dispose = undefined;
+    try { unmount?.(); }
+    catch (failure) { console.error('[android recovery]', failure); }
     try {
-      dispose?.();
-      await finalizeReload?.();
       dispose = renderApp(() => createElement('section', { className: 'native-download-panel' },
         createElement('h1', null, 'Your journey awaits'),
-        createElement('button', { onClick: () => { recovering = false; void checkGameFiles(); } }, 'Try again'),
+        createElement('button', { onClick: () => { recovering = false; void checkGameFiles(); } }, 'Return to Main Menu'),
       ), root, (failure) => console.error('[android recovery]', failure));
     } catch (failure) {
       console.error('[android recovery]', failure);
@@ -68,8 +74,12 @@ const { androidRoot, root, hasWorld } = installDom(async () => {
   reloading = true;
   try {
     dispose?.();
+    dispose = renderApp(StartupSplash, root, showStartupError);
     await finalizeReload?.();
-    if (App) dispose = renderApp(App, root, showStartupError);
+    if (App) {
+      dispose?.();
+      dispose = renderApp(App, root, showStartupError);
+    }
   } catch (error) { showStartupError(error); }
   finally { reloading = false; }
 });
@@ -183,8 +193,8 @@ Application.run({
   create() {
     try {
       installStorage();
+      installStartupReports();
       installNativeAssetLoading();
-      installStartupStage();
       Application.addCss(adaptNativeCss(startupStyles));
       androidRoot.backgroundColor = '#0b1412';
       dispose = renderApp(() => createElement(StartupReportScreen, {

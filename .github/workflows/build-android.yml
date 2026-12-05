@@ -74,8 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           # Replace the current public version without advancing the release version code.
-          version_code=1000024
-          version_name="0.2.0-diagnostic"
+          version_code=1000028
+          version_name="0.2.0-startup-support"
           bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease -PciUnsignedRelease \
             "-PappPath=$PWD/app" "-PappResourcesPath=$PWD/App_Resources" \
             "-PciVersionCode=$version_code" "-PciVersionName=$version_name" --no-daemon --console=plain
