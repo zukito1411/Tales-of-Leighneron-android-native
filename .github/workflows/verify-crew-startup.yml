@@ -1,7 +1,7 @@
-name: Verify crew artwork startup on Android
+name: Check visible loading and world frames
 on:
   push:
-    branches: [qa/crew-startup-1000030]
+    branches: [qa/android-visible-world]
 permissions:
   contents: read
   actions: read

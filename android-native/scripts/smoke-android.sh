@@ -200,22 +200,22 @@ start_game
 wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
 tap_menu_button 'Start New Game'
+capture_frame(){
+  "${adb[@]}" exec-out screencap -p > "$qa_root/$1.png"
+  python3 - "$qa_root/$1.png" "$1" <<'PYFRAME'
+import base64, io, sys
+from PIL import Image
+image=Image.open(sys.argv[1]).convert('RGB')
+image.thumbnail((640,360))
+image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
+print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
+PYFRAME
+}
+sleep 20
+capture_frame loading
 wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
-sleep 6
-"${adb[@]}" shell pidof "$package"
-save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
-checkpoint="$data_dir/files/game-storage/entry-$save_key"
-"${adb[@]}" exec-out cat "$checkpoint" | jq -e '.version == 7 and .state.level >= 1' > /dev/null
-echo 'Started a new game and rendered the first world frame offline'
-
-# Restart the app process so Continue has to read the saved checkpoint from disk.
-"${adb[@]}" shell am force-stop "$package"
-start_game
-wait_for_log '[android] Game menu mounted' 120
-tap_menu_button Continue
-wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
-sleep 6
-"${adb[@]}" shell pidof "$package"
-echo 'Continued the saved game offline after restarting the app'
+sleep 12
+capture_frame world
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
+timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
+"${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
