@@ -39,10 +39,16 @@
   background-color: #694920;
 }
 
+.graphics-quality-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .home-option-toggle > span,
 .home-option-toggle > strong,
-.graphics-quality > span > strong,
-.graphics-quality > span > small {
+.graphics-quality-copy > strong,
+.graphics-quality-copy > small {
   display: block;
 }
 

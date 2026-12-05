@@ -149,10 +149,12 @@ registerView('canvas', Canvas, false);
 registerView('svg', Svg, false);
 
 class NativeSelect extends Button {
+  optionItems = [];
+
   async choose() {
-    const options = [...this.childNodes].filter((node) => node.localName === 'option' && !node.disabled);
+    const options = this.optionItems.filter((option) => !option.disabled);
     if (!options.length || !this.isEnabled) return;
-    const messages = options.map((option) => option.textContent.trim());
+    const messages = options.map((option) => option.label);
     const selection = await Dialogs.action({
       title: this.getAttribute('aria-label') || 'Choose an option',
       cancelButtonText: 'Cancel',
@@ -160,7 +162,7 @@ class NativeSelect extends Button {
     });
     const index = messages.indexOf(selection);
     if (index < 0) return;
-    this.value = options[index].getAttribute('value') ?? messages[index];
+    this.value = options[index].value;
     this.dispatchEvent(new scope.Event('change', { bubbles: true }));
   }
 }
@@ -171,7 +173,11 @@ registerView('progress', Div, true);
 
 const createVisualElement = visualDocument.createElement.bind(visualDocument);
 export function createNode(tag, props = {}) {
-  const node = installNodeAccessors(createVisualElement(tag));
+  // Mason's label and span types combine their children into inline text.
+  // The quality setting uses them as flex and grid containers.
+  const qualityLayout = (tag === 'label' && props.className === 'graphics-quality')
+    || (tag === 'span' && props.className === 'graphics-quality-copy');
+  const node = installNodeAccessors(createVisualElement(qualityLayout ? 'div' : tag));
   if (props.className === 'game-canvas') {
     console.info('[android] Preparing game viewport');
     node.isGameSurface = true;
@@ -197,9 +203,9 @@ export function createNode(tag, props = {}) {
 }
 
 export function updateSelect(node) {
-  const options = [...node.childNodes].filter((child) => child.localName === 'option');
-  const selected = options.find((child) => child.getAttribute('value') === String(node.value)) ?? options[0];
-  if (selected) node.android.setTextContent(selected.textContent.trim());
+  const selected = node.optionItems.find((option) => option.value === node.value)
+    ?? node.optionItems.find((option) => !option.disabled);
+  node.android.setTextContent(selected ? selected.label + '  ▾' : '');
 }
 
 function mediaMatches(query) {

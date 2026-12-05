@@ -91,3 +91,6 @@ jobs:
             game-source/android-native/generated/native-assets.json
           if-no-files-found: error
           compression-level: 0
+      - name: Check offline launch and first world frame
+        working-directory: game-source
+        run: bash android-native/scripts/smoke-android.sh "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"

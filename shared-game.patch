@@ -472,6 +472,53 @@ index 91a1912..d1f6fa6 100644
          <SafeDialoguePanel />
          <MapPanel />
          <InventoryPanel />
+diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
+index f92dc3f..54ee79b 100644
+--- a/src/components/GameCanvas.tsx
++++ b/src/components/GameCanvas.tsx
+@@ -12,6 +12,7 @@ import {GraphicsReportControls} from './GraphicsReportControls';
+ import {recordGraphicsFault,graphicsError} from '../utils/graphicsRecoveryReport';
+ 
+ declare global { interface Window { __mernondnaGame?: Phaser.Game } }
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
+ 
+ const LOADING_QUOTES=[
+   '“The roads are honest, lad. It is people who lie about where they lead.”',
+@@ -94,6 +95,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+           initialCheckpointSaved=true;
+           if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
+           onReady();
++          if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__)
++            console.info('[android] World ready');
+         }
+       }
+       if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
+diff --git a/src/components/GraphicsQualityControl.tsx b/src/components/GraphicsQualityControl.tsx
+index adea93d..1fd5312 100644
+--- a/src/components/GraphicsQualityControl.tsx
++++ b/src/components/GraphicsQualityControl.tsx
+@@ -4,7 +4,7 @@ import { getEffectsQuality, setEffectsQuality, type EffectsQuality } from '../ga
+ export function GraphicsQualityControl() {
+   const [quality, setQuality] = useState(getEffectsQuality);
+   return <label className="graphics-quality">
+-    <span><strong>Visual quality</strong><small>High gives the clearest world, smoother model edges and stronger texture filtering. Normal balances detail and GPU cost. Low uses smaller buffers and lighter effects. All keep the same artwork and buildings. Reopen the game after changing quality to apply all model and texture settings.</small></span>
++    <span className="graphics-quality-copy"><strong>Visual quality</strong><small>High gives the clearest world, smoother model edges and stronger texture filtering. Normal balances detail and GPU cost. Low uses smaller buffers and lighter effects. All keep the same artwork and buildings. Reopen the game after changing quality to apply all model and texture settings.</small></span>
+     <select value={quality} onChange={e => {
+       const next = e.target.value as EffectsQuality;
+       setQuality(next); setEffectsQuality(next);
+diff --git a/src/components/HomeMenu.tsx b/src/components/HomeMenu.tsx
+index e0f9683..e09b3a2 100644
+--- a/src/components/HomeMenu.tsx
++++ b/src/components/HomeMenu.tsx
+@@ -71,7 +71,7 @@ export function HomeMenu({ canContinue, message, onContinue, onNewGame }: HomeMe
+               <button type="button" aria-label="Close options" onClick={() => setOptionsOpen(false)}>×</button>
+             </header>
+             <button type="button" className="home-option-toggle" aria-pressed={ambience} onClick={toggleAmbience}>
+-              <span>World sounds</span><strong>{ambience ? 'On' : 'Off'}</strong>
++              <span>World sounds</span>{' '}<strong>{ambience ? 'On' : 'Off'}</strong>
+             </button>
+             <GraphicsQualityControl />
+             <SaveTransferControls/>
 diff --git a/src/components/NpcServices.tsx b/src/components/NpcServices.tsx
 index 86ddb4d..5dc94eb 100644
 --- a/src/components/NpcServices.tsx

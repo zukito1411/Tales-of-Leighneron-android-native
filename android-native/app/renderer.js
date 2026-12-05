@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { Children, createElement, isValidElement } from 'react';
 import createReconciler from 'react-reconciler';
 import { hostConfig, ConcurrentRoot } from '@nativescript-community/react/src/host-config.js';
 import { unsetValue } from '@nativescript/core';
@@ -48,8 +48,15 @@ function update(node, previous, next) {
       else node.setAttribute(attribute, value);
     }
   }
-  if (node.localName === 'select' || node.parentNode?.localName === 'select') {
-    changes.add(node.localName === 'select' ? node : node.parentNode);
+  if (node.localName === 'select') {
+    node.optionItems = Children.toArray(next.children)
+      .filter((option) => isValidElement(option) && option.type === 'option')
+      .map(({ props }) => {
+        const label = Children.toArray(props.children).join('');
+        return { label, value: String(props.value ?? label), disabled: Boolean(props.disabled) };
+      });
+    node.value = String(next.value ?? node.value ?? next.defaultValue ?? '');
+    changes.add(node);
   }
 }
 

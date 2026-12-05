@@ -1,6 +1,8 @@
 package com.mernondna.rpg25d;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
 import android.system.Os;
@@ -23,9 +25,14 @@ public final class NativeGameAssets {
         void failed(String message);
     }
 
+    public interface ImageListener {
+        void complete(Bitmap bitmap);
+    }
+
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final ExecutorService imageWorkers = Executors.newFixedThreadPool(2);
     private final File cacheDirectory;
     private final File manifestFile;
-    private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private AssetPackStore store;
     private JSONObject files;
@@ -42,6 +49,21 @@ public final class NativeGameAssets {
 
     public void prepare(Listener listener) {
         run(listener, true);
+    }
+
+    public static void decodeImage(String path, ImageListener listener) {
+        imageWorkers.execute(() -> {
+            Bitmap bitmap;
+            try {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inScaled = false;
+                bitmap = BitmapFactory.decodeFile(path, options);
+            } catch (RuntimeException error) {
+                bitmap = null;
+            }
+            Bitmap decoded = bitmap;
+            main.post(() -> listener.complete(decoded));
+        });
     }
 
     private void run(Listener listener, boolean install) {
