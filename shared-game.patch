@@ -484,7 +484,7 @@ index 91a1912..feb97bf 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..fde0d0d 100644
+index f92dc3f..6f83495 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
 @@ -1,5 +1,4 @@
@@ -502,7 +502,7 @@ index f92dc3f..fde0d0d 100644
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -65,9 +66,13 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -65,9 +66,19 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
      };
      window.addEventListener('keydown',onInteractKey);
      // Also serialize manual menu re-entry and React's development remounts.
@@ -512,12 +512,18 @@ index f92dc3f..fde0d0d 100644
 +      const {createMernondnaGame}=await import('../game/MernondnaGame');
        if(disposed||recovering)return;
        game=createMernondnaGame(canvasHost);
-+      if(nativeAndroid)
-+        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>console.info('[android artwork]',stage));
++      if(nativeAndroid){
++        let reportedStage:unknown;
++        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>{
++          if(stage===reportedStage)return;
++          reportedStage=stage;
++          console.info('[android artwork]',stage);
++        });
++      }
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
-@@ -79,7 +84,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -79,7 +90,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
        setGraphicsRecovering(current=>current===restoring?current:restoring);
        if(restoring){lastAdvance=Date.now();return;}
        const presentationError=game.registry.get('presentationError');
@@ -530,7 +536,7 @@ index f92dc3f..fde0d0d 100644
        const assetError=game.registry.get('assetError');
        if(typeof assetError==='string'){failed(new Error(assetError));return;}
        const progress=game.registry.get('loadingProgress');
-@@ -94,6 +103,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -94,6 +109,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
@@ -539,7 +545,7 @@ index f92dc3f..fde0d0d 100644
          }
        }
        if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
-@@ -146,6 +157,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -146,6 +163,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
          <button type="button" onClick={onExit}>Return to Main Menu</button>
        </div>
      </div>}
@@ -793,24 +799,25 @@ index 7c18d63..7114dc7 100644
    background: transparent !important;
    background-image: none !important;
 diff --git a/src/game/MernondnaGame.ts b/src/game/MernondnaGame.ts
-index d6f12ef..a8d2cb5 100644
+index d6f12ef..ef0ed33 100644
 --- a/src/game/MernondnaGame.ts
 +++ b/src/game/MernondnaGame.ts
-@@ -5,6 +5,8 @@ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
+@@ -5,6 +5,9 @@ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
  import {ThreePresentation} from './presentation25d/ThreePresentation';
  import {GAME_FPS_CONFIG} from './systems/framePacing';
  
 +declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
 +
  function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
    let pending=0,stopped=false;
    let densityQuery:MediaQueryList|undefined;
-@@ -36,10 +38,17 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+@@ -36,10 +39,17 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
  
  export function createMernondnaGame(parent: HTMLElement) {
    const size=backingSize(parent.clientWidth,parent.clientHeight,window.devicePixelRatio);
 +  let canvas:HTMLCanvasElement|undefined;
-+  if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__){
++  if(nativeAndroid){
 +    const view=document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
 +    if(!(view instanceof HTMLCanvasElement))throw new Error('The Android game surface could not be created.');
 +    canvas=view;
@@ -823,6 +830,16 @@ index d6f12ef..a8d2cb5 100644
      // Submit a game frame on every browser rAF (up to screen refresh).
      // The nominal target is a timing reference, not an FPS ceiling.
      // Arcade physics below remains independently fixed at 60 Hz.
+@@ -48,6 +58,9 @@ export function createMernondnaGame(parent: HTMLElement) {
+     backgroundColor: '#1b2418',
+     pixelArt: false,
+     antialias: true,
++    // Native Android effects use the platform MediaPlayer through Phaser's
++    // HTML5 Audio manager. A background WebAudio decode can kill the process.
++    audio: {disableWebAudio:nativeAndroid},
+     loader: {
+       maxParallelDownloads: 4,
+       timeout: 30000,
 diff --git a/src/game/presentation25d/renderDiagnostics.ts b/src/game/presentation25d/renderDiagnostics.ts
 index d220bea..8d4c826 100644
 --- a/src/game/presentation25d/renderDiagnostics.ts
@@ -1032,6 +1049,37 @@ index 13d6da8..26d6ece 100644
      prepareBoatswainArt(this);
      prepareGoblinArt(this);
      preparePirateFlagshipArt(this);
+diff --git a/src/game/scenes/WorldScene.ts b/src/game/scenes/WorldScene.ts
+index 90d24b3..057dfb6 100644
+--- a/src/game/scenes/WorldScene.ts
++++ b/src/game/scenes/WorldScene.ts
+@@ -123,6 +123,7 @@ import {WILDERNESS_SITES} from '../../data/wildernessSites';
+ import { creatureFitsHabitat, creatureHabitatWeight, hostileCapacity, MAX_LIVE_HOSTILES, MAX_PERSISTENT_SPAWNS, type CreatureHabitat, type EncounterAdmission } from '../systems/encounterAdmission';
+ 
+ type ContentActor = Phaser.GameObjects.Sprite | Phaser.GameObjects.Text;
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
+ const exteriorQuestObject=(d:ContentDefinition):d is InteractableContentDefinition=>
+   (d.kind==='interactable'||d.kind==='loot-container'||d.kind==='harvestable')
+   &&Boolean(d.questTargetId||d.contractTownId)&&!d.portId&&!d.townShrineId;
+@@ -1194,6 +1195,18 @@ export class WorldScene extends Phaser.Scene implements EventDirectorHost {
+       this.time.delayedCall(900,()=>{
+         if(!this.sys.isActive())return;
+         this.load.maxParallelDownloads=2;
++        const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
++        if(nativeAndroid){
++          // Android MediaPlayer is usable without the browser autoplay lock.
++          Reflect.set(this.sound,'locked',false);
++          this.load.on(Phaser.Loader.Events.ADD,(_key:string,type:string,_loader:unknown,file:Phaser.Loader.File)=>{
++            if(type==='audio'&&'locked' in file)file.locked=false;
++          });
++          this.load.once(Phaser.Loader.Events.COMPLETE,()=>{
++            if(BOOT_OPTIONAL_AUDIO_ASSETS.every(([key])=>this.cache.audio.exists(key)))
++              console.info('[android] Sound effects ready');
++          });
++        }
+         this.load.on('loaderror',(file:Phaser.Loader.File)=>{
+           if(file.type==='audio')console.warn('[audio] Optional effect unavailable:',file.key);
+         });
 diff --git a/src/game/systems/DirectionalEnemyArt.ts b/src/game/systems/DirectionalEnemyArt.ts
 index 4965b0a..bc5c17e 100644
 --- a/src/game/systems/DirectionalEnemyArt.ts
@@ -1065,6 +1113,41 @@ index 4965b0a..bc5c17e 100644
   }
 - return animations;
  }
+diff --git a/src/game/systems/EnemySoundSystem.ts b/src/game/systems/EnemySoundSystem.ts
+index 26fe04b..1bc20b2 100644
+--- a/src/game/systems/EnemySoundSystem.ts
++++ b/src/game/systems/EnemySoundSystem.ts
+@@ -9,6 +9,10 @@ export type {EnemySoundCue} from '../../data/enemyAudio';
+ const volumes:Record<EnemySoundCue,number>={attack:.24,growl:.13,hurt:.23,death:.27};
+ type Playing={sound:Phaser.Sound.BaseSound;cue:string;x:number;y:number;volume:number;radius:number;
+  owner?:{x:number;y:number;active:boolean};};
++function clipDuration(scene:WorldScene,key:string){
++ const clip=scene.cache.audio.get(key) as AudioBuffer|HTMLAudioElement[];
++ return Array.isArray(clip)?clip[0]?.duration:clip.duration;
++}
+ /** Owned, spatial clips stop with their actor. No delayed echoes survive a
+  * pause, death, unload, or a new attack phase. */
+ export class EnemySoundSystem {
+@@ -33,8 +37,7 @@ export class EnemySoundSystem {
+  playEffect(instanceId:string,cue:'roar'|'breath'|'flight',x:number,y:number,duration:number){
+   const key=cue==='roar'?'sfx-enemy-dragon-deep-roar':cue==='breath'?'sfx-enemy-dragon-fire-breath':'sfx-enemy-dragon-fly';
+   if(!this.scene.cache.audio.exists(key))return;
+-  const buffer=this.scene.cache.audio.get(key) as AudioBuffer;
+-  const playback=dragonEffectPlayback(cue,duration,buffer.duration);
++  const playback=dragonEffectPlayback(cue,duration,clipDuration(this.scene,key));
+   this.start(this.effects,instanceId,cue,key,x,y,cue==='roar'?.32:cue==='breath'?.42:.5,1,
+    playback.duration,cue==='flight'?2200:1500,playback.loop,`${instanceId}:${cue}`);
+  }
+@@ -50,8 +53,7 @@ export class EnemySoundSystem {
+    if(first){oldest.delete(first[0]);first[1].sound.destroy();}
+   }
+   const pan=this.pan(x,y,radius);
+-  const buffer=scene.cache.audio.get(key) as AudioBuffer;
+-  const length=Math.min(duration,buffer.duration??duration);
++  const length=Math.min(duration,clipDuration(scene,key)??duration);
+   const sound=scene.sound.add(key);
+   const owner=scene.getCombatEnemies().find(enemy=>enemy.instanceId===instanceId&&enemy.active);
+   const playing:Playing={sound,cue,x,y,volume,radius,owner};collection.set(storageKey,playing);
 diff --git a/src/game/systems/RefinedEnemyArt.ts b/src/game/systems/RefinedEnemyArt.ts
 index a5fbf7b..03293b7 100644
 --- a/src/game/systems/RefinedEnemyArt.ts

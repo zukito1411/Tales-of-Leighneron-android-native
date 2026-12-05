@@ -322,7 +322,8 @@ export function installDom(reload) {
   canvasDocument.createElement = (tag, props) => {
     const name = tag.toLowerCase();
     if (name === 'canvas') return new RasterCanvas(300, 150);
-    return ['img', 'audio', 'video'].includes(name) ? originalCreate(tag, props) : createNode(tag, props);
+    if (name === 'audio') return new Audio();
+    return ['img', 'video'].includes(name) ? originalCreate(tag, props) : createNode(tag, props);
   };
   canvasDocument.getElementById = (id) => gameRoot.getViewById(id);
   canvasDocument.querySelector = (selector) => gameRoot.querySelector(selector);

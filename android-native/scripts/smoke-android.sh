@@ -13,6 +13,7 @@ cleanup() {
   local result=$?
   if (( result != 0 )); then
     timeout 8 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' 2>/dev/null | tail -100 || true
+    timeout 8 "${adb[@]}" logcat -b crash -d 2>/dev/null | tail -65 || true
     timeout 8 "${adb[@]}" logcat -d -s 'ActivityManager:I' 'lmkd:I' 2>/dev/null | grep -F "$package" | tail -20 || true
     if [ -f "$qa_root/screen.xml" ]; then
       python3 - "$qa_root/screen.xml" <<'PY' || true
@@ -200,6 +201,7 @@ wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
 tap_menu_button 'Start New Game'
 wait_for_log '[android] World ready' 850
+wait_for_log '[android] Sound effects ready' 90
 sleep 6
 "${adb[@]}" shell pidof "$package"
 save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
@@ -213,6 +215,7 @@ start_game
 wait_for_log '[android] Game menu mounted' 120
 tap_menu_button Continue
 wait_for_log '[android] World ready' 850
+wait_for_log '[android] Sound effects ready' 90
 sleep 6
 "${adb[@]}" shell pidof "$package"
 echo 'Continued the saved game offline after restarting the app'
