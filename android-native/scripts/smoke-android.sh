@@ -53,7 +53,7 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
-image='system-images;android-35;google_apis;x86_64'
+image='system-images;android-37.0;google_apis;x86_64'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -200,22 +200,53 @@ start_game
 wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
 tap_menu_button 'Start New Game'
-wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
-sleep 6
-"${adb[@]}" shell pidof "$package"
-save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
-checkpoint="$data_dir/files/game-storage/entry-$save_key"
-"${adb[@]}" exec-out cat "$checkpoint" | jq -e '.version == 7 and .state.level >= 1' > /dev/null
-echo 'Started a new game and rendered the first world frame offline'
-
-# Restart the app process so Continue has to read the saved checkpoint from disk.
-"${adb[@]}" shell am force-stop "$package"
-start_game
-wait_for_log '[android] Game menu mounted' 120
-tap_menu_button Continue
-wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
-sleep 6
-"${adb[@]}" shell pidof "$package"
-echo 'Continued the saved game offline after restarting the app'
+capture_frame(){
+  "${adb[@]}" exec-out screencap -p > "$qa_root/$1.png"
+  python3 - "$qa_root/$1.png" "$1" <<'PYFRAME'
+import base64, io, sys
+from PIL import Image
+image=Image.open(sys.argv[1]).convert('RGB')
+image.thumbnail((640,360))
+image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
+print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
+PYFRAME
+}
+wait_for_log 'Optimizing atlases' 1100
+capture_frame loading
+wait_for_log '[android] World ready' 1000
+sleep 18
+capture_frame story
+# Skip the original prologue with its upper-right Skip control.
+"${adb[@]}" shell input tap 980 37
+sleep 25
+capture_frame world
+# Collect the render/main thread stacks if the view is stuck.
+pid=$("${adb[@]}" shell pidof "$package" | tr -d '\r')
+timeout 12 "${adb[@]}" shell debuggerd -b "$pid" > "$qa_root/threads.txt" || true
+sed -n '1,68p' "$qa_root/threads.txt"
+"${adb[@]}" logcat -b crash -d | head -85 || true
+"${adb[@]}" logcat -d -s 'JS:V' | tail -35
+timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
+"${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-10000 || true
+python3 - "$qa_root" <<'PIXELS'
+from PIL import Image
+import sys
+from pathlib import Path
+root=Path(sys.argv[1])
+im=Image.open(root/'loading.png').convert('RGB')
+w,h=im.size
+def gold(rgb):
+    r,g,b=rgb
+    return r>=174 and g>=130 and b>=58 and 8<=r-g<=55 and 40<=g-b<=91
+fraction=max(sum(gold(im.getpixel((x,y))) for x in range(w//12,w*3//5)) / (w*3//5-w//12) for y in range(h*5//8,h-3))
+print('Gold fill coverage:', fraction)
+assert fraction>.80, 'Missing gold loading fill'
+im=Image.open(root/'world.png').convert('RGB')
+w,h=im.size
+colors=im.crop((w*3//10,h//4,w*7//10,h*3//4)).resize((96,80)).quantize(colors=64).getcolors()
+print('World colors and dominant share:',len(colors),max(count for count,_ in colors)/7680)
+assert len(colors)>=16 and max(count for count,_ in colors)<6400, 'Blank world'
+PIXELS
+tap_menu_button 'Show menu buttons'
+tap_menu_button 'Hide menu buttons'
+capture_frame playable

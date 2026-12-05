@@ -17,6 +17,7 @@ function update(node, previous, next) {
   for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
     if (reserved.has(key) || next[key] === previous[key]) continue;
     const value = next[key];
+    if (key === 'aria-valuenow') node.setLoadingProgress?.(value);
     if (node.localName === 'select' && key === 'onChange') {
       node.selectionChange = value;
     } else if (/^on[A-Z]/.test(key)) {

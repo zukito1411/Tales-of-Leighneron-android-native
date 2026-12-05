@@ -67,6 +67,17 @@
   display: block;
 }
 
+.game-canvas {
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}
+
+/* The track foreground draws both the gradient and its centered percentage. */
+.game-loading-percentage, .game-loading-fill {
+  visibility: hidden;
+}
+
 .game-loading-content {
   left: 5%;
   width: 90%;

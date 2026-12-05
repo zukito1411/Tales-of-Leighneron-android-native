@@ -11,9 +11,8 @@ import { packagedAssetPath } from './local-fetch';
 
 const canvasDocument = globalThis.document;
 const gameRoot = visualDocument.createElement('GridLayout');
-const worldLayer = new GridLayout();
+const mountedCanvases = new Set();
 const androidRoot = new GridLayout();
-androidRoot.addChild(worldLayer);
 androidRoot.addChild(gameRoot);
 const viewportEvents = new Set();
 
@@ -98,7 +97,8 @@ function mountCanvas(parent, element) {
   const attached = element.parentNode;
   if (attached === parent) return element;
   attached?.removeChild?.(element);
-  worldLayer.addChild(view);
+  parent.addChild(view);
+  mountedCanvases.add(view);
   console.info('[android] Game surface attached', element.className?.baseVal || element.className || 'Phaser canvas');
   Object.defineProperty(element, 'parentNode', { configurable: true, writable: true, value: parent });
   element.remove = () => {
@@ -193,8 +193,10 @@ export function createNode(tag, props = {}) {
   // The quality setting uses them as flex and grid containers.
   const qualityLayout = (tag === 'label' && props.className === 'graphics-quality')
     || (tag === 'span' && props.className === 'graphics-quality-copy');
-  const node = installNodeAccessors(createVisualElement(qualityLayout ? 'div' : tag));
-  if (props.className === 'game-canvas') {
+  // Keep the world inside the same stacking order as the HUD and cutscenes.
+  const viewport = props.className === 'game-canvas';
+  const node = installNodeAccessors(createVisualElement(viewport ? 'GridLayout' : qualityLayout ? 'div' : tag));
+  if (viewport) {
     console.info('[android] Preparing game viewport');
     node.isGameSurface = true;
     const append = node.appendChild.bind(node);
@@ -204,11 +206,26 @@ export function createNode(tag, props = {}) {
     node.removeChild = (element) => {
       if (!(element.nativeElement instanceof Canvas)) return remove(element);
       if (element.parentNode === node) {
-        worldLayer.removeChild(element.nativeElement);
+        node.__dominative_native_removeChild(element.nativeElement);
+        mountedCanvases.delete(element.nativeElement);
         element.parentNode = null;
       }
       return element;
     };
+  }
+  if (props.className === 'game-loading-track') {
+    let progress = 0;
+    let meter;
+    node.setLoadingProgress = (value) => {
+      progress = Number(value) || 0;
+      meter?.setLevel(Math.round(progress * 100));
+    };
+    node.on('loaded', () => {
+      meter = new com.mernondna.rpg25d.LoadingMeter();
+      node.android.setForeground(meter);
+      meter.setLevel(Math.round(progress * 100));
+    });
+    node.on('unloaded', () => { node.android.setForeground(null); meter = undefined; });
   }
   if (tag === 'img') {
     const setAttribute = node.setAttribute.bind(node);
@@ -354,7 +371,7 @@ export function installDom(reload) {
     for (const notify of viewportEvents) notify();
     window.dispatchEvent({ type: 'resize' });
   });
-  return { androidRoot, root: gameRoot, hasWorld: () => worldLayer.getChildrenCount() > 0 };
+  return { androidRoot, root: gameRoot, hasWorld: () => mountedCanvases.size > 0 };
 }
 
 function isNativeElement(node) {

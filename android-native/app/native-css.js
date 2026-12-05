@@ -41,6 +41,9 @@ function constrainRelativeSizes(styles) {
 
 export function adaptNativeCss(styles) {
   return constrainRelativeSizes(adaptMediaQueries(styles))
+    // The Android grid style bridge can only pass auto, length and percentage
+    // dimensions to its native layout call. Intrinsic size keywords abort it.
+    .replace(/(\b(?:width|height|flex-basis)\s*:\s*)(?:max-content|min-content|fit-content)(?=\s*[;!}])/g, '$1auto')
     .replace(/env\(safe-area-inset-(?:top|right|bottom|left)\)/g, '0px')
     .replace(/url\((["']?)(\/assets\/[^)"']+)\1\)/g, (_, _quote, source) => 'url("file://' + packagedAssetPath(source) + '")')
     .replace(/(\.fpp-reticle-dot\s*\{[^}]*?\bbackground\s*:\s*)currentColor/g, '$1#f5e7c9')
