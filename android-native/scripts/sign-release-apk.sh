@@ -41,6 +41,11 @@ else
         ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-android}
         ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-androiddebugkey}
     else
+        if [[ ${GITHUB_ACTIONS:-} == true && -n ${GITHUB_REPOSITORY:-} ]]; then
+            gh release create "$vault_tag" --repo "$GITHUB_REPOSITORY" --draft \
+                --target "${GITHUB_SHA:?Set the source commit.}" --title 'Leighneron private signing vault' \
+                --notes 'Attach the original Leighneron signing archive. Keep this release as a draft so its contents stay private.'
+        fi
         fail 'The original Leighneron signing vault is missing. Attach Tales-of-Leighneron-private-signing-vault-v1.tar.gz to the leighneron-private-signing-vault-v1 draft release.'
     fi
     printf '%s' "$keystore_data" | base64 --decode > "$work/keystore"
