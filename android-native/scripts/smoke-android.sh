@@ -12,6 +12,7 @@ cleanup() {
   local result=$?
   if (( result != 0 )); then
     timeout 8 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' 2>/dev/null | tail -100 || true
+    timeout 8 "${adb[@]}" logcat -d -s 'ActivityManager:I' 'lmkd:I' 2>/dev/null | grep -F "$package" | tail -20 || true
     if [ -f "$qa_root/emulator.log" ]; then tail -45 "$qa_root/emulator.log"; fi
   fi
   if [ -n "$emulator_pid" ]; then

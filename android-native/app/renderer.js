@@ -17,7 +17,9 @@ function update(node, previous, next) {
   for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
     if (reserved.has(key) || next[key] === previous[key]) continue;
     const value = next[key];
-    if (/^on[A-Z]/.test(key)) {
+    if (node.localName === 'select' && key === 'onChange') {
+      node.selectionChange = value;
+    } else if (/^on[A-Z]/.test(key)) {
       const capture = key.endsWith('Capture');
       const name = eventName(key);
       if (previous[key]) node.removeEventListener(name, previous[key], capture);

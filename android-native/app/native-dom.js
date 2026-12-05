@@ -1,5 +1,5 @@
-import { Application, Dialogs, GridLayout, Screen, knownFolders, unsetValue } from '@nativescript/core';
-import { Canvas, OffscreenCanvas } from '@nativescript/canvas';
+import { Application, CSSType, Dialogs, GridLayout, Screen, knownFolders, unsetValue } from '@nativescript/core';
+import { Canvas, ImageData, OffscreenCanvas } from '@nativescript/canvas';
 import { Svg } from '@nativescript/canvas-svg';
 import {
   aliasTagName, document as visualDocument, makeTweakable, makeView, registerDOMElement, scope,
@@ -150,22 +150,38 @@ registerView('svg', Svg, false);
 
 class NativeSelect extends Button {
   optionItems = [];
+  selectionChange = null;
+  pickerOpen = false;
 
   async choose() {
     const options = this.optionItems.filter((option) => !option.disabled);
-    if (!options.length || !this.isEnabled) return;
-    const messages = options.map((option) => option.label);
-    const selection = await Dialogs.action({
-      title: this.getAttribute('aria-label') || 'Choose an option',
-      cancelButtonText: 'Cancel',
-      actions: messages,
-    });
-    const index = messages.indexOf(selection);
-    if (index < 0) return;
-    this.value = options[index].value;
-    this.dispatchEvent(new scope.Event('change', { bubbles: true }));
+    const activity = Application.android.foregroundActivity ?? Application.android.startActivity;
+    if (!activity || !options.length || !this.isEnabled || this.pickerOpen) return;
+    this.pickerOpen = true;
+    try {
+      const index = await new Promise((resolve) => {
+        const picker = new android.app.AlertDialog.Builder(activity);
+        picker.setTitle(this.getAttribute('aria-label') || 'Choose an option');
+        picker.setItems(options.map((option) => option.label), new android.content.DialogInterface.OnClickListener({
+          onClick(_dialog, selected) { resolve(Number(selected)); },
+        }));
+        picker.setNegativeButton('Cancel', null);
+        picker.setOnDismissListener(new android.content.DialogInterface.OnDismissListener({
+          onDismiss() { resolve(-1); },
+        }));
+        picker.show();
+      });
+      const option = options[index];
+      if (!option || !this.parentNode) return;
+      this.value = option.value;
+      updateSelect(this);
+      const change = new scope.Event('change', { bubbles: true });
+      change.target = change.currentTarget = this;
+      this.selectionChange?.(change);
+    } finally { this.pickerOpen = false; }
   }
 }
+CSSType('select')(NativeSelect);
 registerView('select', NativeSelect, false);
 // Option nodes populate the system picker without each allocating a native view.
 registerDOMElement('option', class Option extends scope.Element {});
@@ -274,6 +290,16 @@ class NativeResizeObserver {
 
 export function installDom(reload) {
   installNodeAccessors(gameRoot);
+  const imageDataDescriptor = Object.getOwnPropertyDescriptor(ImageData.prototype, 'data');
+  Object.defineProperty(ImageData.prototype, 'data', {
+    ...imageDataDescriptor,
+    get() {
+      const pixels = imageDataDescriptor.get.call(this);
+      // ImageData keeps one pixel array for its lifetime, as it does in a browser.
+      Object.defineProperty(this, 'data', { value: pixels, configurable: true });
+      return pixels;
+    },
+  });
   const getContext = Canvas.prototype.getContext;
   Canvas.prototype.getContext = function (type, options) {
     // Phaser prepares and reads hundreds of temporary 2D sprite surfaces.

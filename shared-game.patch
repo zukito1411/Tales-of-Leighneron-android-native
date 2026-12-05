@@ -473,7 +473,7 @@ index 91a1912..d1f6fa6 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..54ee79b 100644
+index f92dc3f..30e9f52 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
 @@ -12,6 +12,7 @@ import {GraphicsReportControls} from './GraphicsReportControls';
@@ -484,7 +484,16 @@ index f92dc3f..54ee79b 100644
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -94,6 +95,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -68,6 +69,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+     void waitForGameDisposal().then(()=>{
+       if(disposed||recovering)return;
+       game=createMernondnaGame(canvasHost);
++      if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__)
++        game.registry.events.on('changedata-loadingStage',(_holder,stage)=>console.info('[android artwork]',stage));
+       if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
+     }).catch(failed);
+     let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
+@@ -94,6 +97,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
@@ -672,3 +681,20 @@ index 13d6da8..192697c 100644
            loaded.add(pixelPath);
          }
  
+diff --git a/src/game/systems/spriteArt.ts b/src/game/systems/spriteArt.ts
+index 6a0855c..12a6224 100644
+--- a/src/game/systems/spriteArt.ts
++++ b/src/game/systems/spriteArt.ts
+@@ -18,7 +18,11 @@ export function createSpriteCropper(){
+  const canvas=document.createElement('canvas'),context=canvas.getContext('2d')!;
+  return (target:CanvasRenderingContext2D,source:CanvasImageSource,region:SpriteRegion,x:number,y:number,width:number,height:number)=>{
+   const [sx,sy,sw,sh]=region,pad=2;
+-  canvas.width=sw+pad*2;canvas.height=sh+pad*2;context.imageSmoothingEnabled=false;
++  const cropWidth=sw+pad*2,cropHeight=sh+pad*2;
++  if(canvas.width!==cropWidth)canvas.width=cropWidth;
++  if(canvas.height!==cropHeight)canvas.height=cropHeight;
++  context.clearRect(0,0,cropWidth,cropHeight);
++  context.imageSmoothingEnabled=false;
+   context.drawImage(source,sx,sy,sw,sh,pad,pad,sw,sh);
+   target.drawImage(canvas,pad,pad,sw,sh,x,y,width,height);
+  };
