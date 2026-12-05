@@ -8,7 +8,7 @@ permissions:
 jobs:
   journey:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,19 +21,19 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: node prepare-native-source.mjs
-      - name: Get the release APK built from the crew artwork fix
+      - name: Download and verify the signed public release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run=47527169513
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "2614c132baa10c55f361a678fb026e7464e04cd7"
-          for attempt in $(seq 1 70); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[].name' | grep -Fxq Android-Unsigned-Release; then break; fi
-            if [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .status)" = completed ]]; then break; fi
-            sleep 15
-          done
-          gh run download "$run" --name Android-Unsigned-Release --dir "$RUNNER_TEMP/apk"
+          run=47577970984
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "07ecb614c20a7de92957df1e1696c49df6622a00"
+          number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
+          tag="android-v0.2.0-build.$((1000000 + number))"
+          gh run watch "$run" --exit-status --interval 20 > "$RUNNER_TEMP/release-status.txt"
+          mkdir -p "$RUNNER_TEMP/apk"
+          gh release download "$tag" --dir "$RUNNER_TEMP/apk" --pattern 'Tales-of-Leighneron-Native-Android.apk*'
+          (cd "$RUNNER_TEMP/apk" && sha256sum --check *.sha256)
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0' 'platform-tools' 'emulator'
-          apk="$RUNNER_TEMP/apk/app-release-unsigned.apk"
+          apk="$RUNNER_TEMP/apk/Tales-of-Leighneron-Native-Android.apk"
           mkdir -p android-native/generated
           unzip -p "$apk" assets/app/native-assets.json > android-native/generated/native-assets.json
           bash android-native/scripts/smoke-android.sh "$apk"

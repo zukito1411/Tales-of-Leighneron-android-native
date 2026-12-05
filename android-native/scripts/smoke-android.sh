@@ -37,23 +37,15 @@ PY
 }
 trap cleanup EXIT
 
-# Use the release variant with a throwaway certificate for the emulator.
-# The publish job applies the private, pinned certificate separately.
-"$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
+apk="$unsigned"
+"$tools/aapt2" dump badging "$apk" > "$qa_root/apk.txt"
 grep -Fq "package: name='$package'" "$qa_root/apk.txt"
-if grep -q '^application-debuggable' "$qa_root/apk.txt"; then
-  echo 'The APK under test must be a release build.' >&2
-  exit 1
-fi
-apk="$qa_root/test-release.apk"
-keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -keysize 2048 \
-  -storepass emulator-test -dname CN=LeighneronEmulatorTest -validity 2 > /dev/null 2>&1
-"$tools/apksigner" sign --ks "$qa_root/test.jks" --ks-key-alias emulator \
-  --ks-pass pass:emulator-test --out "$apk" "$unsigned"
-
+! grep -q '^application-debuggable' "$qa_root/apk.txt"
+"$tools/apksigner" verify --print-certs "$apk" > "$qa_root/signer.txt"
+grep -F 'f6038aae2de1869db6d35b09dd63a1a9fa94ec058d9788d526686036f43edd6f' "$qa_root/signer.txt"
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
-image='system-images;android-35;google_apis;x86_64'
+image='system-images;android-37.0;google_apis;x86_64'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -211,15 +203,46 @@ image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
 print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
 PYFRAME
 }
-sleep 35
+wait_for_log 'Optimizing atlases' 1100
 capture_frame loading
-wait_for_log '[android] World ready' 850
-sleep 12
+wait_for_log '[android] World ready' 1000
+sleep 18
+capture_frame story
+# Verify the Activity is still receiving and drawing frames following the handoff.
+"${adb[@]}" shell dumpsys gfxinfo "$package" | head -65 || true
+# Skip the original prologue with its upper-right Skip control.
+"${adb[@]}" shell input tap 980 37
+sleep 25
 capture_frame world
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
-sleep 35
-capture_frame settled
+# Collect the render/main thread stacks if the view is stuck.
+pid=$("${adb[@]}" shell pidof "$package" | tr -d '\r')
+timeout 12 "${adb[@]}" shell debuggerd -b "$pid" > "$qa_root/threads.txt" || true
+sed -n '1,68p' "$qa_root/threads.txt"
+"${adb[@]}" logcat -b crash -d | head -85 || true
+"${adb[@]}" logcat -d -s 'JS:V' | tail -35
 timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
-"${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
-
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -120
+"${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-10000 || true
+python3 - "$qa_root" <<'PIXELS'
+from PIL import Image
+import sys
+from pathlib import Path
+root=Path(sys.argv[1])
+im=Image.open(root/'loading.png').convert('RGB')
+w,h=im.size
+def gold(rgb):
+    r,g,b=rgb
+    return r>=174 and g>=130 and b>=58 and 8<=r-g<=55 and 40<=g-b<=91
+fraction=max(sum(gold(im.getpixel((x,y))) for x in range(w//12,w*3//5)) / (w*3//5-w//12) for y in range(h*5//8,h-3))
+print('Gold fill coverage:', fraction)
+assert fraction>.80, 'Missing gold loading fill'
+im=Image.open(root/'world.png').convert('RGB')
+w,h=im.size
+colors=im.crop((w*3//10,h//4,w*7//10,h*3//4)).resize((96,80)).quantize(colors=64).getcolors()
+print('World colors and dominant share:',len(colors),max(count for count,_ in colors)/7680)
+assert len(colors)>=16 and max(count for count,_ in colors)<6400, 'Blank world'
+PIXELS
+# Mason can expose the icon button without text in an accessibility dump.
+# Its expanded state is observable through the additional menu buttons.
+tap_menu_button 'Show menu buttons'
+tap_menu_button 'Hide menu buttons' 
+capture_frame playable
