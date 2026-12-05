@@ -484,7 +484,7 @@ index 91a1912..feb97bf 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..6f83495 100644
+index f92dc3f..0a221ff 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
 @@ -1,5 +1,4 @@
@@ -502,16 +502,27 @@ index f92dc3f..6f83495 100644
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -65,9 +66,19 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -31,6 +32,7 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+ 
+   useEffect(() => {
+     if (!ref.current) return;
++    const startup=new AbortController();
+     let game:Phaser.Game|undefined;
+     let recovering=false,disposed=false,failureReported=false;
+     const failed=(reason:unknown)=>{
+@@ -65,9 +67,21 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
      };
      window.addEventListener('keydown',onInteractKey);
      // Also serialize manual menu re-entry and React's development remounts.
 -    void waitForGameDisposal().then(()=>{
 +    void waitForGameDisposal().then(async()=>{
-+      if(disposed||recovering)return;
-+      const {createMernondnaGame}=await import('../game/MernondnaGame');
        if(disposed||recovering)return;
-       game=createMernondnaGame(canvasHost);
+-      game=createMernondnaGame(canvasHost);
++      const {createMernondnaGame}=await import('../game/MernondnaGame');
++      if(disposed||recovering)return;
++      const createdGame=await createMernondnaGame(canvasHost,startup.signal,retryAvailable);
++      if(disposed||recovering){disposeGame(createdGame);return;}
++      game=createdGame;
 +      if(nativeAndroid){
 +        let reportedStage:unknown;
 +        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>{
@@ -523,7 +534,7 @@ index f92dc3f..6f83495 100644
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
-@@ -79,7 +90,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -79,7 +93,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
        setGraphicsRecovering(current=>current===restoring?current:restoring);
        if(restoring){lastAdvance=Date.now();return;}
        const presentationError=game.registry.get('presentationError');
@@ -536,7 +547,7 @@ index f92dc3f..6f83495 100644
        const assetError=game.registry.get('assetError');
        if(typeof assetError==='string'){failed(new Error(assetError));return;}
        const progress=game.registry.get('loadingProgress');
-@@ -94,6 +109,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -94,6 +112,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
@@ -545,7 +556,16 @@ index f92dc3f..6f83495 100644
          }
        }
        if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
-@@ -146,6 +163,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -117,7 +137,7 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+           {ready,progress:nextProgress,stage:nextStage};
+       });
+     },100);
+-    return () => {disposed=true;window.clearInterval(readinessPoll);window.removeEventListener('error',onError);window.removeEventListener('unhandledrejection',onRejection);window.removeEventListener('keydown',onInteractKey);document.removeEventListener('visibilitychange',onVisible);
++    return () => {disposed=true;startup.abort();window.clearInterval(readinessPoll);window.removeEventListener('error',onError);window.removeEventListener('unhandledrejection',onRejection);window.removeEventListener('keydown',onInteractKey);document.removeEventListener('visibilitychange',onVisible);
+       if (window.__mernondnaGame === game) delete window.__mernondnaGame; if(game)disposeGame(game); };
+   }, []);
+ 
+@@ -146,6 +166,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
          <button type="button" onClick={onExit}>Return to Main Menu</button>
        </div>
      </div>}
@@ -799,29 +819,52 @@ index 7c18d63..7114dc7 100644
    background: transparent !important;
    background-image: none !important;
 diff --git a/src/game/MernondnaGame.ts b/src/game/MernondnaGame.ts
-index d6f12ef..a8d2cb5 100644
+index d6f12ef..66098a1 100644
 --- a/src/game/MernondnaGame.ts
 +++ b/src/game/MernondnaGame.ts
-@@ -5,6 +5,8 @@ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
- import {ThreePresentation} from './presentation25d/ThreePresentation';
+@@ -1,10 +1,16 @@
+ import Phaser from 'phaser';
++import {registerPlugin} from '@capacitor/core';
+ import { BootScene } from './scenes/BootScene';
+ import { WorldScene } from './scenes/WorldScene';
+ import {backingSize,RENDER_DENSITY_KEY} from './systems/renderSizing';
+-import {ThreePresentation} from './presentation25d/ThreePresentation';
++import {ThreePresentation,type PresentationSurface} from './presentation25d/ThreePresentation';
  import {GAME_FPS_CONFIG} from './systems/framePacing';
  
 +declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++interface AndroidGameDisplay {
++  prepare(parent:HTMLElement,width:number,height:number,signal:AbortSignal,preferThreaded:boolean):Promise<PresentationSurface>;
++}
 +
  function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
    let pending=0,stopped=false;
    let densityQuery:MediaQueryList|undefined;
-@@ -36,10 +38,17 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+@@ -34,12 +40,29 @@ function followDisplaySize(game:Phaser.Game,parent:HTMLElement){
+   });
+ }
  
- export function createMernondnaGame(parent: HTMLElement) {
+-export function createMernondnaGame(parent: HTMLElement) {
++export async function createMernondnaGame(parent:HTMLElement,signal:AbortSignal,preferThreaded:boolean) {
    const size=backingSize(parent.clientWidth,parent.clientHeight,window.devicePixelRatio);
+-  return new Phaser.Game({
 +  let canvas:HTMLCanvasElement|undefined;
++  let presentationSurface:PresentationSurface|undefined;
++  let presentationOwnsSurface=false;
++  const removeSurfaces=()=>{presentationSurface?.canvas.remove();canvas?.remove();};
 +  if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__){
 +    const view=document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
 +    if(!(view instanceof HTMLCanvasElement))throw new Error('The Android game surface could not be created.');
 +    canvas=view;
++    // Keep Phaser's preparation canvas underneath the displayed 2.5D surface.
++    parent.append(canvas);
++    try {
++      const display=registerPlugin<AndroidGameDisplay>('GameDisplay');
++      presentationSurface=await display.prepare(parent,size.width,size.height,signal,preferThreaded);
++    }catch(error){removeSurfaces();throw error;}
 +  }
-   return new Phaser.Game({
++  if(signal.aborted){removeSurfaces();throw new Error('Game startup was cancelled.');}
++  const config:Phaser.Types.Core.GameConfig={
      // Canvas remains an asset/vector preparation backend. ThreePresentation
      // replaces its world render call; physics and gameplay run exactly once.
      type: Phaser.CANVAS,
@@ -829,6 +872,34 @@ index d6f12ef..a8d2cb5 100644
      // Submit a game frame on every browser rAF (up to screen refresh).
      // The nominal target is a timing reference, not an FPS ceiling.
      // Arcade physics below remains independently fixed at 60 Hz.
+@@ -64,8 +87,12 @@ export function createMernondnaGame(parent: HTMLElement) {
+       preBoot:game=>{game.registry.set(RENDER_DENSITY_KEY,size.density);},
+       postBoot:game=>{
+         followDisplaySize(game,parent);
+-        try{new ThreePresentation(game,parent);}
++        try{
++          new ThreePresentation(game,parent,presentationSurface);
++          presentationOwnsSurface=true;
++        }
+         catch(error){
++          presentationSurface?.canvas.remove();
+           game.registry.set('assetError','The 2.5D graphics could not be initialized. This version requires WebGL 2.');
+           console.error('[2.5d] Renderer initialization failed',error);
+         }
+@@ -87,5 +114,12 @@ export function createMernondnaGame(parent: HTMLElement) {
+       roundPixels: true,
+       antialiasGL: true,
+     },
+-  });
++  };
++  try {
++    const game=new Phaser.Game(config);
++    if(presentationSurface)game.events.once(Phaser.Core.Events.DESTROY,()=>{
++      if(!presentationOwnsSurface)removeSurfaces();
++    });
++    return game;
++  }catch(error){removeSurfaces();throw error;}
+ }
 diff --git a/src/game/presentation25d/renderDiagnostics.ts b/src/game/presentation25d/renderDiagnostics.ts
 index d220bea..8d4c826 100644
 --- a/src/game/presentation25d/renderDiagnostics.ts
@@ -1330,3 +1401,37 @@ index aa9bb81..78002a9 100644
 +  if(nativeAndroid)texture.refresh();else texture.update();
 +  isolated.add(texture);source.width=source.height=1;
  }
+diff --git a/src/game/presentation25d/ThreePresentation.ts b/src/game/presentation25d/ThreePresentation.ts
+index 6975eb9..22dca10 100644
+--- a/src/game/presentation25d/ThreePresentation.ts
++++ b/src/game/presentation25d/ThreePresentation.ts
+@@ -102,6 +102,11 @@ function sceneWhiteSource(scene:Phaser.Scene){return scene.textures.getFrame('__
+ /** Presentation adapter for the complete existing game. The original scene
+  * remains the sole owner of time, physics, AI, streaming, combat and saves.
+  * CanvasRenderer prepares existing art; only Three.js draws the world. */
++export interface PresentationSurface {
++  canvas:HTMLCanvasElement;
++  context:WebGL2RenderingContext;
++}
++
+ export class ThreePresentation {
+   private readonly renderer:WebGLRenderer;
+   private gpuTimer:GpuTimer;
+@@ -212,7 +217,7 @@ export class ThreePresentation {
+   private previousCacheSample:{at:number;coldCreates:number;pressureEvictions:number;pressureRecreates:number;sourceDisposals:number;preparedUploads:number;renderUploads:number}|null=null;
+   private readonly onDiagnosticChange=(event:Event)=>{this.frameDiagnostics=(event as CustomEvent<boolean>).detail;this.frameTiming.reset();this.cameraMotionProfiler.reset();this.cameraMotionStats=undefined;this.lastPresentedAt=0;this.timingFrame=-1;this.previousCacheSample=null;this.diagnosticAt=0;this.game.registry.set('presentationDiagnostics',this.frameDiagnostics);this.syncDiagnosticsPanel();};
+ 
+-  constructor(private readonly game:Phaser.Game,parent:HTMLElement){
++  constructor(private readonly game:Phaser.Game,parent:HTMLElement,surface?:PresentationSurface){
+     if(!(game.renderer instanceof Phaser.Renderer.Canvas.CanvasRenderer))throw new Error('2.5D requires the Phaser canvas compatibility backend');
+     this.native=game.renderer;this.originalRender=this.native.render;this.rasters=new RasterCache(this.native);
+     // On tile-based mobile GPUs default framebuffer MSAA can duplicate
+@@ -221,7 +226,7 @@ export class ThreePresentation {
+     // World rendering uses the existing FXAA compositor. An additional mobile
+     // default-framebuffer MSAA allocation does not antialias that world FBO.
+     const mobile=/(Android|iPhone|iPad|iPod)/i.test(navigator.userAgent);
+-    this.renderer=new WebGLRenderer({alpha:false,antialias:!mobile&&getEffectsQuality()!=='low',powerPreference:'high-performance'});
++    this.renderer=new WebGLRenderer({alpha:false,antialias:!mobile&&getEffectsQuality()!=='low',powerPreference:'high-performance',...surface});
+     this.renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{
+       if(this.contextLost||gl.isContextLost())return;
+       this.reportGraphicsFault('shader-error',{program:gl.getProgramInfoLog(program)?.slice(0,4000),
