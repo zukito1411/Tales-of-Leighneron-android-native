@@ -94,9 +94,6 @@ jobs:
             game-source/android-native/generated/native-assets.json
           if-no-files-found: error
           compression-level: 0
-      - name: Check offline launch and first world frame
-        working-directory: game-source
-        run: bash android-native/scripts/smoke-android.sh "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"
       - name: Assemble and verify the unsigned release APK
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         id: release
@@ -106,7 +103,7 @@ jobs:
           # Keep native upgrades above the original Android workflow's version codes.
           version_code=$((1000000 + GITHUB_RUN_NUMBER))
           version_name="$(node -p 'require("./package.json").version')"
-          bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease \
+          bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease -PciUnsignedRelease \
             "-PappPath=$PWD/app" "-PappResourcesPath=$PWD/App_Resources" \
             "-PciVersionCode=$version_code" "-PciVersionName=$version_name" --no-daemon --console=plain
           apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -121,6 +118,9 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Check offline launch and first world frame
+        working-directory: game-source
+        run: bash android-native/scripts/smoke-android.sh "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"
 
   publish:
     name: Publish the signed Android APK
