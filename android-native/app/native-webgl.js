@@ -39,29 +39,25 @@ function checkShaders(context) {
   }
 }
 
-export async function prepareNativeWebGL(parent, width, height, signal, preferThreaded) {
-  const modes = preferThreaded ? [true, false] : [false];
-  for (const threaded of modes) {
-    const canvas = document.createElementNS(CANVAS_NAMESPACE, 'canvas');
-    canvas.className = 'three-world-canvas';
-    canvas.width = width;
-    canvas.height = height;
-    Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', touchAction: 'none' });
-    try {
-      parent.append(canvas);
-      // Start on the real display surface so the GL context doesn't have to
-      // switch from a temporary offscreen target during shader warmup.
-      await waitForSurface(canvas, signal);
-      const context = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance', threaded });
-      if (!context) throw new Error('Android WebGL 2 is unavailable.');
-      checkShaders(context);
-      return { canvas, context };
-    } catch (error) {
-      canvas.remove();
-      // Recreate the surface for the direct context. A canvas cannot change
-      // its threading mode once its WebGL context has been initialized.
-      if (signal.aborted || !threaded) throw error;
-    }
+export async function prepareNativeWebGL(parent, width, height, signal) {
+  const canvas = document.createElementNS(CANVAS_NAMESPACE, 'canvas');
+  canvas.className = 'three-world-canvas';
+  canvas.width = width;
+  canvas.height = height;
+  Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', touchAction: 'none' });
+  try {
+    parent.append(canvas);
+    await waitForSurface(canvas, signal);
+    // The threaded Canvas backend can hold all Android animation callbacks
+    // back while its presentation queue is stuck, including Phaser teardown.
+    const context = canvas.getContext('webgl2', {
+      alpha: false, antialias: false, powerPreference: 'high-performance', threaded: false,
+    });
+    if (!context) throw new Error('Android WebGL 2 is unavailable.');
+    checkShaders(context);
+    return { canvas, context };
+  } catch (error) {
+    canvas.remove();
+    throw error;
   }
-  throw new Error('Android could not start the game display.');
 }

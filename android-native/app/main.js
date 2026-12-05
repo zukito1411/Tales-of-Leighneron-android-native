@@ -48,13 +48,15 @@ function showStartupError(error) {
   if (recovering) return;
   recovering = true;
   // React may report an error while committing the previous screen.
-  setTimeout(async () => {
+  setTimeout(() => {
+    const unmount = dispose;
+    dispose = undefined;
+    try { unmount?.(); }
+    catch (failure) { console.error('[android recovery]', failure); }
     try {
-      dispose?.();
-      await finalizeReload?.();
       dispose = renderApp(() => createElement('section', { className: 'native-download-panel' },
         createElement('h1', null, 'Your journey awaits'),
-        createElement('button', { onClick: () => { recovering = false; void checkGameFiles(); } }, 'Try again'),
+        createElement('button', { onClick: () => { recovering = false; void checkGameFiles(); } }, 'Return to Main Menu'),
       ), root, (failure) => console.error('[android recovery]', failure));
     } catch (failure) {
       console.error('[android recovery]', failure);
@@ -67,8 +69,12 @@ const { androidRoot, root, hasWorld } = installDom(async () => {
   reloading = true;
   try {
     dispose?.();
+    dispose = renderApp(StartupSplash, root, showStartupError);
     await finalizeReload?.();
-    if (App) dispose = renderApp(App, root, showStartupError);
+    if (App) {
+      dispose?.();
+      dispose = renderApp(App, root, showStartupError);
+    }
   } catch (error) { showStartupError(error); }
   finally { reloading = false; }
 });

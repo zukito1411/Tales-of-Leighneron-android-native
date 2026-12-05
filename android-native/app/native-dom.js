@@ -305,7 +305,7 @@ export function installDom(reload) {
     // Phaser prepares and reads hundreds of temporary 2D sprite surfaces.
     // Keep their pixels in native CPU memory instead of creating a GL context
     // for each surface. Three's presentation still uses the Android GPU.
-    return getContext.call(this, type, type === '2d' ? { ...options, willReadFrequently: true } : options);
+    return getContext.call(this, type, type === '2d' ? { ...options, willReadFrequently: true, threaded: false } : options);
   };
   const NativeElement = globalThis.Element;
   NativeElement.prototype.closest ??= () => null;
