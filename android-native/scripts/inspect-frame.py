@@ -9,20 +9,10 @@ def substitute(file,old,new):
     assert s.count(old)==1,(file,old[:80],s.count(old))
     p.write_text(s.replace(old,new))
 bundle='bundle.mjs'
-substitute(bundle,"props.className === 'graphics-quality-copy'", "['graphics-quality-copy','game-loading-fill'].includes(props.className)")
-p=d/bundle
-lines=p.read_text().splitlines(keepends=True)
-for i,line in enumerate(lines):
-    if line.startswith('module.exports = ".game-shell {'):
-        lines[i]='module.exports = '+json.dumps(Path(__file__).with_name('candidate-layout.css').read_text())+';\n'
-        break
-else:
-    raise ValueError('Android override stylesheet missing')
-p.write_text(''.join(lines))
 substitute(bundle,'androidRoot.addChild(gameRoot);',"""androidRoot.addChild(gameRoot);
 globalThis.__qaViews=()=>{
  const visit=(view,depth)=>{
- if(depth>4)return;
+ if(depth>3)return;
  const v=view.nativeView;
  console.log('[surface]',depth,view.className,view.cssType,view.visibility,v?.getVisibility?.(),String(v?.getWidth?.())+'x'+String(v?.getHeight?.()),v?.isShown?.(),String(view.style?.backgroundColor));
  view.eachChild?.(child=>{visit(child,depth+1);return true});
@@ -31,14 +21,19 @@ globalThis.__qaViews=()=>{
  const decor=androidRoot.nativeView.getRootView();
  const children=(v,d)=>{if(d>8)return;console.log('[decor]', d,String(v.getClass().getSimpleName()),v.getWidth(),v.getHeight(),v.getVisibility(),v.getAlpha());for(let i=0;i<(v.getChildCount?.()??0);i++)children(v.getChildAt(i),d+1)};
  children(decor,0);
+const n=worldLayer.getChildAt(worldLayer.getChildrenCount()-1)?.nativeView;
+const tex=n?.getTextureView?.();if(tex?.isAvailable?.()){const bmp=tex.getBitmap(8,8);if(bmp){console.log('[texture bitmap]',[1,3,5].map(x=>[1,3,5].map(y=>bmp.getPixel(x,y).toString(16))));bmp.recycle();}}
+
 };
 globalThis.__qaExposeWorld=()=>{gameRoot.opacity=0;setTimeout(()=>gameRoot.opacity=1,20000);};
 """)
 substitute('src_App_tsx.mjs',"console.info('[android] World ready');","""{console.info('[android] World ready');
 setTimeout(()=>{try{globalThis.__qaViews()}catch(e){console.log('[surface] inspect failed',String(e))}},2500);
-setTimeout(()=>{globalThis.__qaExposeWorld();console.log('[qa] world isolated')},65000);
+for(const sec of [55,95,165,225])setTimeout(()=>{console.log('[qa time]',sec);try{globalThis.__qaViews()}catch(e){console.log('[qa]',String(e))}},sec*1000);
+
 }""")
 substitute('src_game_MernondnaGame_ts.mjs','this.presentedScene = scene;',"""this.presentedScene = scene;
+this.renderer.getContext().commit?.();
 if(!this.__qaSample && this.game.registry.get('worldReady')===true) {
  this.__qaSample=true;
  try{

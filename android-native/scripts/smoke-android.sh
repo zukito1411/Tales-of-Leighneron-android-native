@@ -93,7 +93,7 @@ test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
 "${adb[@]}" shell wm user-rotation lock 0
 "${adb[@]}" shell svc data disable
 "${adb[@]}" shell svc wifi disable
-"${adb[@]}" root
+for turn in 1 2 3; do "${adb[@]}" root && break; sleep 3; done
 timeout 30 "${adb[@]}" wait-for-device
 test "$("${adb[@]}" shell id -u)" = 0
 "${adb[@]}" install --no-incremental "$apk"
@@ -233,7 +233,9 @@ head -70 "$qa_root/threads.txt"
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -160
 timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
 "${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
-if wait_for_log '[qa] world isolated' 120; then
-  sleep 3
-  capture_frame bare
-fi
+for n in 1 2 3; do
+  sleep 45
+  capture_frame "elapsed$n"
+  "${adb[@]}" logcat -d -s 'JS:V' | grep -E '\[qa time\]|\[texture bitmap\]|\[surface\] 3 ' | tail -55 || true
+done
+"${adb[@]}" shell pidof "$package"
