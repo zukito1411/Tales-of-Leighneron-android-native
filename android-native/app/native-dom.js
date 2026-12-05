@@ -210,6 +210,20 @@ export function createNode(tag, props = {}) {
       return element;
     };
   }
+  if (props.className === 'game-loading-track') {
+    let progress = 0;
+    let meter;
+    node.setLoadingProgress = (value) => {
+      progress = Number(value) || 0;
+      meter?.setLevel(Math.round(progress * 100));
+    };
+    node.on('loaded', () => {
+      meter = new com.mernondna.rpg25d.LoadingMeter();
+      node.android.setForeground(meter);
+      meter.setLevel(Math.round(progress * 100));
+    });
+    node.on('unloaded', () => { node.android.setForeground(null); meter = undefined; });
+  }
   if (tag === 'img') {
     const setAttribute = node.setAttribute.bind(node);
     node.setAttribute = (name, value) => setAttribute(name, name === 'src' ? packagedAssetPath(value) : value);

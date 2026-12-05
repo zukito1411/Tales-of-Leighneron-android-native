@@ -3,6 +3,12 @@
   pointer-events: none;
 }
 
+/* Fullscreen loading belongs to the game shell. A fixed Mason view is
+   reparented into a separate Activity overlay during layout. */
+.game-loading, .startup-failure {
+  position: absolute;
+}
+
 .home-menu,
 .game-loading,
 .overlay-backdrop,
@@ -65,6 +71,11 @@
 .graphics-quality-copy > strong,
 .graphics-quality-copy > small {
   display: block;
+}
+
+/* The track foreground draws both the gradient and its centered percentage. */
+.game-loading-percentage, .game-loading-fill {
+  visibility: hidden;
 }
 
 .game-loading-content {
