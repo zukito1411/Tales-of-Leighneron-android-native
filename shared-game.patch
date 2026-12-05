@@ -473,7 +473,7 @@ index 91a1912..d1f6fa6 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..30e9f52 100644
+index f92dc3f..284591d 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
 @@ -12,6 +12,7 @@ import {GraphicsReportControls} from './GraphicsReportControls';
@@ -489,7 +489,7 @@ index f92dc3f..30e9f52 100644
        if(disposed||recovering)return;
        game=createMernondnaGame(canvasHost);
 +      if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__)
-+        game.registry.events.on('changedata-loadingStage',(_holder,stage)=>console.info('[android artwork]',stage));
++        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>console.info('[android artwork]',stage));
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
