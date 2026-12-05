@@ -484,10 +484,16 @@ index 91a1912..feb97bf 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..19e7af0 100644
+index f92dc3f..fde0d0d 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
-@@ -12,6 +12,8 @@ import {GraphicsReportControls} from './GraphicsReportControls';
+@@ -1,5 +1,4 @@
+ import { useEffect, useRef,useState } from 'react';
+-import { createMernondnaGame } from '../game/MernondnaGame';
+ import {disposeGame,waitForGameDisposal} from '../game/systems/gameLifetime';
+ import { mobileInput } from '../game/input';
+ import { useGameStore } from '../store/gameStore';
+@@ -12,6 +11,8 @@ import {GraphicsReportControls} from './GraphicsReportControls';
  import {recordGraphicsFault,graphicsError} from '../utils/graphicsRecoveryReport';
  
  declare global { interface Window { __mernondnaGame?: Phaser.Game } }
@@ -496,8 +502,14 @@ index f92dc3f..19e7af0 100644
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -68,6 +70,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
-     void waitForGameDisposal().then(()=>{
+@@ -65,9 +66,13 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+     };
+     window.addEventListener('keydown',onInteractKey);
+     // Also serialize manual menu re-entry and React's development remounts.
+-    void waitForGameDisposal().then(()=>{
++    void waitForGameDisposal().then(async()=>{
++      if(disposed||recovering)return;
++      const {createMernondnaGame}=await import('../game/MernondnaGame');
        if(disposed||recovering)return;
        game=createMernondnaGame(canvasHost);
 +      if(nativeAndroid)
@@ -505,7 +517,7 @@ index f92dc3f..19e7af0 100644
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
-@@ -79,7 +83,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -79,7 +84,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
        setGraphicsRecovering(current=>current===restoring?current:restoring);
        if(restoring){lastAdvance=Date.now();return;}
        const presentationError=game.registry.get('presentationError');
@@ -518,7 +530,7 @@ index f92dc3f..19e7af0 100644
        const assetError=game.registry.get('assetError');
        if(typeof assetError==='string'){failed(new Error(assetError));return;}
        const progress=game.registry.get('loadingProgress');
-@@ -94,6 +102,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -94,6 +103,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
@@ -527,7 +539,7 @@ index f92dc3f..19e7af0 100644
          }
        }
        if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
-@@ -146,6 +156,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -146,6 +157,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
          <button type="button" onClick={onExit}>Return to Main Menu</button>
        </div>
      </div>}

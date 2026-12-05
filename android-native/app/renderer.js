@@ -43,6 +43,11 @@ function update(node, previous, next) {
       node.hidden = value;
     } else if (key === 'aria-label') {
       node.accessibilityLabel = value;
+      if (node.localName === 'button' && value) {
+        node.accessibilityRole = 'button';
+        node.accessibilityEnabled = true;
+        node.accessibilityHidden = false;
+      }
       node.setAttribute(key, value);
     } else {
       const attribute = key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;

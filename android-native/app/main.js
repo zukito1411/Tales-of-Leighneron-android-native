@@ -35,6 +35,13 @@ let App;
 let finalizeReload;
 let reloading = false;
 let recovering = false;
+let opening = false;
+let nextStyle = 0;
+const gameStyles = [
+  baseStyles, fantasyStyles, mapStyles, regionalStyles, inventoryStyles, loreStyles,
+  housingStyles, transitionStyles, practiceStyles, harborStyles, perspectiveStyles,
+  touchStyles, androidStyles,
+];
 
 function showStartupError(error) {
   console.error('[android startup]', error?.stack ?? error);
@@ -125,36 +132,39 @@ Application.android.on('activityBackPressed', (event) => {
   }
 });
 
-function openGame() {
-  // Let the original startup artwork appear before importing the campaign.
-  setTimeout(() => {
-    try {
-      if (!App) {
-        Application.addCss(adaptNativeCss([
-          baseStyles, fantasyStyles, mapStyles, regionalStyles, inventoryStyles, loreStyles,
-          housingStyles, transitionStyles, practiceStyles, harborStyles, perspectiveStyles,
-          touchStyles, androidStyles,
-        ].join('\n')));
-        const { default: Game } = require('../../src/App');
-        const { allowExplicitNewGame } = require('../../src/utils/save');
-        const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
-        finalizeReload = async () => {
-          await waitForGameDisposal();
-          allowExplicitNewGame();
-        };
-        App = Game;
-      }
-      dispose?.();
-      dispose = renderApp(App, root, showStartupError);
-      console.info('[android] Game menu mounted');
-    } catch (error) { showStartupError(error); }
-  }, 80);
+async function openGame() {
+  if (opening) return;
+  opening = true;
+  try {
+    // Give Android a turn between stylesheets so it can process window focus
+    // and input while the splash is still visible.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    while (nextStyle < gameStyles.length) {
+      Application.addCss(adaptNativeCss(gameStyles[nextStyle]));
+      nextStyle += 1;
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    if (!App) {
+      const { default: Game } = await import('../../src/App');
+      const { allowExplicitNewGame } = require('../../src/utils/save');
+      const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
+      finalizeReload = async () => {
+        await waitForGameDisposal();
+        allowExplicitNewGame();
+      };
+      App = Game;
+    }
+    dispose?.();
+    dispose = renderApp(App, root, showStartupError);
+    console.info('[android] Game menu mounted');
+  } catch (error) { showStartupError(error); }
+  finally { opening = false; }
 }
 
 async function checkGameFiles() {
   try {
     const status = await nativeDownloads().status();
-    if (status.ready) { openGame(); return; }
+    if (status.ready) { void openGame(); return; }
     console.info('[android] Waiting for game file download');
     dispose?.();
     dispose = renderApp(() => createElement(AssetDownloadScreen, {
@@ -162,7 +172,7 @@ async function checkGameFiles() {
       onReady: () => {
         dispose?.();
         dispose = renderApp(StartupSplash, root, showStartupError);
-        openGame();
+        void openGame();
       },
     }), root, showStartupError);
   } catch (error) { showStartupError(error); }

@@ -14,6 +14,17 @@ cleanup() {
   if (( result != 0 )); then
     timeout 8 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' 2>/dev/null | tail -100 || true
     timeout 8 "${adb[@]}" logcat -d -s 'ActivityManager:I' 'lmkd:I' 2>/dev/null | grep -F "$package" | tail -20 || true
+    if [ -f "$qa_root/screen.xml" ]; then
+      python3 - "$qa_root/screen.xml" <<'PY' || true
+import sys
+import xml.etree.ElementTree as ET
+
+for node in ET.parse(sys.argv[1]).iter("node"):
+    label = node.get("content-desc") or node.get("text")
+    if label:
+        print(node.get("package"), node.get("enabled"), node.get("bounds"), label)
+PY
+    fi
     if [ -f "$qa_root/emulator.log" ]; then tail -45 "$qa_root/emulator.log"; fi
   fi
   if [ -n "$emulator_pid" ]; then
@@ -76,7 +87,7 @@ test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
 "${adb[@]}" root
 timeout 30 "${adb[@]}" wait-for-device
 test "$("${adb[@]}" shell id -u)" = 0
-"${adb[@]}" install "$apk"
+"${adb[@]}" install --no-incremental "$apk"
 
 wait_for_log() {
   local message=$1
