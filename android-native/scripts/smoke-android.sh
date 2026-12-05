@@ -120,7 +120,7 @@ screen() {
 }
 
 tap_menu_button() {
-  local name=$1 point x y
+  local name=$1 point action x y
   for _ in $(seq 1 8); do
     if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
 import re
@@ -130,21 +130,29 @@ import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 if root.get("rotation") not in {"1", "3"}:
     sys.exit("Leighneron did not open in landscape")
-for node in root.iter("node"):
-    if node.get("package") != "com.mernondna.rpg25d" or node.get("enabled") != "true":
+nodes = list(root.iter("node"))
+immersive_prompt = any(node.get("package") == "android" and node.get("text") == "Viewing full screen" for node in nodes)
+for node in nodes:
+    if node.get("enabled") != "true":
         continue
-    if sys.argv[2] in (node.get("content-desc"), node.get("text")):
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
-        if x2 > x1 and y2 > y1:
-            print((x1 + x2) // 2, (y1 + y2) // 2)
-            break
+    labels = (node.get("content-desc"), node.get("text"))
+    if immersive_prompt and node.get("package") == "android" and "Got it" in labels:
+        action = "dismiss"
+    elif not immersive_prompt and node.get("package") == "com.mernondna.rpg25d" and sys.argv[2] in labels:
+        action = "select"
+    else:
+        continue
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    if x2 > x1 and y2 > y1:
+        print(action, (x1 + x2) // 2, (y1 + y2) // 2)
+        break
 else:
     sys.exit(1)
 PY
     ); then
-      read -r x y <<< "$point"
+      read -r action x y <<< "$point"
       "${adb[@]}" shell input tap "$x" "$y"
-      return
+      if [[ "$action" == select ]]; then return; fi
     fi
     sleep 2
   done
