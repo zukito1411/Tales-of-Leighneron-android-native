@@ -211,11 +211,15 @@ image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
 print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
 PYFRAME
 }
-sleep 20
+sleep 35
 capture_frame loading
 wait_for_log '[android] World ready' 850
 sleep 12
 capture_frame world
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
+sleep 35
+capture_frame settled
 timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
 "${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
+
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -120

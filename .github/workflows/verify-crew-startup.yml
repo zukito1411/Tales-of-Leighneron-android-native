@@ -34,7 +34,11 @@ jobs:
             sleep 15
           done
           gh run download "$run" --name Android-Unsigned-Release --dir "$RUNNER_TEMP/apk"
-      - name: Exercise clean launch, world rendering, and Continue
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Inspect loading and the first visible world
         working-directory: game-source
         run: |
           set -euo pipefail
