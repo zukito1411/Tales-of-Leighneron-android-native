@@ -16,10 +16,14 @@ npm run build:apk --prefix android-native
 
 The preparation script checks out the original game source and artwork at commit `39ef6bf62a90c5047b0b6c7a6c3e5399e2f954d8`, applies `shared-game.patch`, and adds the Android target. It writes to a new directory. Pass a directory name to prepare another checkout.
 
-The development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The separate data packs are written to `game-source/android-native/asset-packs/`. GitHub Actions uploads the APK and the packs as separate artifacts.
+The development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The separate data packs are written to `game-source/android-native/asset-packs/`. GitHub Actions uploads the development APK and the packs as separate artifacts.
 
 On first launch, choose **Download game files**. The app verifies the original download packs and reuses completed files if a download is interrupted. Play offline after installation.
 
-Use the existing Android signing certificate and a higher version code for an in-place release update under `com.mernondna.rpg25d`.
+## Signed Android releases
+
+Builds from `main` publish the signed, non-debuggable APK and its SHA-256 checksum to [GitHub Releases](https://github.com/zukito1411/Tales-of-Leighneron-android-native/releases). The APK uses `com.mernondna.rpg25d`, checks the original Android release certificate, and uses the workflow run number plus 1,000,000 as its version code for in-place updates. First launch downloads the separate packs from [the original asset release](https://github.com/zukito1411/tales-of-leighneron-2-5d/releases/tag/leighneron-assets-v1).
+
+Set the original Leighneron keystore as the `ANDROID_DEBUG_KEYSTORE_BASE64` repository Actions secret. The workflow also supports the existing `ANDROID_25D_*` signing secrets or the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` set. Every supported configuration must match the original Leighneron release certificate. Rerun the Android workflow after restoring the signing secret.
 
 Use Export Save Backup and Import Save Backup to transfer a journey. The browser edition builds separately in the [upstream repository](https://github.com/zukito1411/tales-of-leighneron-2-5d).

@@ -17,6 +17,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      version-code: ${{ steps.release.outputs.version-code }}
+      version-name: ${{ steps.release.outputs.version-name }}
     env:
       NATIVESCRIPT_DISABLE_USAGE_REPORTING: 'true'
     steps:
@@ -94,3 +97,67 @@ jobs:
       - name: Check offline launch and first world frame
         working-directory: game-source
         run: bash android-native/scripts/smoke-android.sh "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"
+      - name: Assemble and verify the unsigned release APK
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        id: release
+        working-directory: game-source/android-native
+        run: |
+          set -euo pipefail
+          # Keep native upgrades above the original Android workflow's version codes.
+          version_code=$((1000000 + GITHUB_RUN_NUMBER))
+          version_name="$(node -p 'require("./package.json").version')"
+          bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease \
+            "-PappPath=$PWD/app" "-PappResourcesPath=$PWD/App_Resources" \
+            "-PciVersionCode=$version_code" "-PciVersionName=$version_name" --no-daemon --console=plain
+          apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
+          printf 'version-code=%s\nversion-name=%s\n' "$version_code" "$version_name" >> "$GITHUB_OUTPUT"
+      - name: Upload the unsigned APK for signing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-Unsigned-Release
+          path: game-source/android-native/platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish the signed Android APK
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION_CODE: ${{ needs.build.outputs.version-code }}
+      VERSION_NAME: ${{ needs.build.outputs.version-name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the APK signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-Unsigned-Release
+          path: unsigned
+      - name: Sign with the existing Leighneron certificate
+        id: sign
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_25D_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_25D_STORE_PASSWORD || secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_25D_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_25D_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+        run: bash android-native/scripts/sign-release-apk.sh unsigned/app-release-unsigned.apk release-assets
+      - name: Publish the APK and SHA-256 checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER_SHA256: ${{ steps.sign.outputs.certificate }}
+        run: bash android-native/scripts/publish-android-release.sh release-assets
