@@ -1,4 +1,5 @@
 import { knownFolders } from '@nativescript/core';
+import { losslessImagePath } from '../../src/utils/losslessImagePath';
 import { ImageAsset } from '@nativescript/canvas';
 import { TNSXMLHttpRequest } from '@nativescript/canvas-polyfill/async/xhr/TNSXMLHttpRequest';
 import { installNativeAudio } from './native-audio';
@@ -71,6 +72,11 @@ function installBlobImageLoading(prototype) {
 }
 
 export function installNativeAssetLoading() {
+  globalThis.readLeighneronSpritePixels = (assetPath) => {
+    const file = packagedAssetPath(losslessImagePath(assetPath));
+    const sheet = com.mernondna.rpg25d.NativeGameAssets.readSpritePixels(file);
+    return { width: sheet.width, height: sheet.height, pixels: new Uint8ClampedArray(ArrayBuffer.from(sheet.rgba)) };
+  };
   const fromFile = ImageAsset.prototype.fromFile;
   ImageAsset.prototype.fromFile = function (path) {
     if (!downloadedRoot || typeof path !== 'string' || !path.startsWith(downloadedRoot) || !/\.(?:png|webp)$/i.test(path)) {

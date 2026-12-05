@@ -51,6 +51,40 @@ public final class NativeGameAssets {
         run(listener, true);
     }
 
+    public static final class SpritePixels {
+        public final int width;
+        public final int height;
+        public final java.nio.ByteBuffer rgba;
+
+        private SpritePixels(Bitmap bitmap) {
+            width = bitmap.getWidth();
+            height = bitmap.getHeight();
+            rgba = java.nio.ByteBuffer.allocateDirect(Math.multiplyExact(Math.multiplyExact(width, height), 4));
+            java.nio.IntBuffer output = rgba.order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer();
+            int[] row = new int[width];
+            for (int y = 0; y < height; y++) {
+                bitmap.getPixels(row, 0, width, 0, y, width, 1);
+                for (int x = 0; x < width; x++) row[x] = Integer.rotateLeft(row[x], 8);
+                output.put(row);
+            }
+        }
+    }
+
+    /** Sprite segmentation needs straight RGBA at the authored pixel dimensions. */
+    public static SpritePixels readSpritePixels(String path) throws IOException {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        options.inPremultiplied = false;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+        if (bitmap == null) throw new IOException("Could not decode sprite sheet: " + path);
+        try {
+            return new SpritePixels(bitmap);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
     public static void decodeImage(String path, ImageListener listener) {
         imageWorkers.execute(() -> {
             Bitmap bitmap;
