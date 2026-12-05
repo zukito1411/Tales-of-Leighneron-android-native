@@ -39,6 +39,13 @@
   background-color: #694920;
 }
 
+.home-option-toggle > span,
+.home-option-toggle > strong,
+.graphics-quality > span > strong,
+.graphics-quality > span > small {
+  display: block;
+}
+
 .game-loading-content {
   left: 5%;
   width: 90%;

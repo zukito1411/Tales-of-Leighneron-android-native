@@ -1,4 +1,5 @@
-import { knownFolders } from '@nativescript/core';
+import { ImageSource, knownFolders } from '@nativescript/core';
+import { ImageAsset } from '@nativescript/canvas';
 import { TNSXMLHttpRequest } from '@nativescript/canvas-polyfill/async/xhr/TNSXMLHttpRequest';
 import { installNativeAudio } from './native-audio';
 
@@ -26,6 +27,19 @@ export function packagedAssetPath(source) {
 }
 
 export function installNativeAssetLoading() {
+  const fromFile = ImageAsset.prototype.fromFile;
+  ImageAsset.prototype.fromFile = async function (path) {
+    if (!downloadedRoot || typeof path !== 'string' || !path.startsWith(downloadedRoot) || !/\.(?:png|webp)$/i.test(path)) {
+      return fromFile.call(this, path);
+    }
+    // Decode local atlases on Android's image thread and hand the bitmap
+    // to the original canvas loader. Phaser still controls decode concurrency.
+    const image = await ImageSource.fromFile(path);
+    if (!image?.android || !this.loadFromNativeSync(image.android)) {
+      throw new Error('Could not decode game artwork: ' + path);
+    }
+    return true;
+  };
   const prototype = HTMLImageElement.prototype;
   const imageSource = Object.getOwnPropertyDescriptor(prototype, 'src');
   Object.defineProperty(prototype, 'src', {

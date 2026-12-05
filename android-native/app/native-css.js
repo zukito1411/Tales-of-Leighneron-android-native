@@ -14,8 +14,33 @@ function resolveUnit(number, unit) {
   }
 }
 
+function adaptMediaQueries(styles) {
+  const scale = Screen.mainScreen.scale;
+  return styles.replace(/@media\s*([^{]+)\{/g, (_rule, query) => {
+    const nativeQuery = query
+      // NativeScript compares media queries with physical screen pixels.
+      .replace(/\(((?:min-|max-)?(?:device-)?(?:width|height))\s*:\s*(\d+(?:\.\d+)?)px\)/g,
+        (_, feature, length) => '(' + feature + ': ' + Number(length) * scale + 'px)')
+      // NativeScript does not supply pointer and hover query values.
+      .replace(/\((pointer|hover)\s*:\s*([a-z-]+)\)/g, (_, feature, value) => {
+        const matches = feature === 'pointer' ? value === 'coarse' : value === 'none';
+        return matches ? '(min-width: 0px)' : '(max-width: 0px)';
+      });
+    return '@media ' + nativeQuery + '{';
+  });
+}
+
+function constrainRelativeSizes(styles) {
+  const relativeSize = /([^\w-])(width|height)\s*:\s*min\(\s*([\d.]+(?:px|%))\s*,\s*([\d.]+(?:px|%))\s*\)(\s*!important)?(?=\s*[;}])/g;
+  return styles.replace(relativeSize, (declaration, prefix, dimension, first, second, priority = '') => {
+    if (first.endsWith('%') === second.endsWith('%')) return declaration;
+    const [relative, limit] = first.endsWith('%') ? [first, second] : [second, first];
+    return prefix + dimension + ': ' + relative + priority + '; max-' + dimension + ': ' + limit + priority;
+  });
+}
+
 export function adaptNativeCss(styles) {
-  return styles
+  return constrainRelativeSizes(adaptMediaQueries(styles))
     .replace(/env\(safe-area-inset-(?:top|right|bottom|left)\)/g, '0px')
     .replace(/url\((["']?)(\/assets\/[^)"']+)\1\)/g, (_, _quote, source) => 'url("file://' + packagedAssetPath(source) + '")')
     .replace(/(\.fpp-reticle-dot\s*\{[^}]*?\bbackground\s*:\s*)currentColor/g, '$1#f5e7c9')

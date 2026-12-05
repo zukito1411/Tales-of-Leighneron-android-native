@@ -4,7 +4,7 @@ This repository backs up the standalone Android target and the shared game chang
 
 ## Build the APK
 
-Install Git, Node.js 24, Python 3.11 or newer, JDK 21, Android SDK platforms 35 and 36, and Build Tools 35.0.1 and 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME`.
+Install Git, Node.js 24, Python 3.11 or newer, JDK 21, Android SDK platforms 35 and 36, Build Tools 35.0.1 and 36.0.0, Android SDK Platform-Tools, and Android Emulator. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
 node prepare-native-source.mjs

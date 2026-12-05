@@ -199,7 +199,7 @@ export function createNode(tag, props = {}) {
 export function updateSelect(node) {
   const options = [...node.childNodes].filter((child) => child.localName === 'option');
   const selected = options.find((child) => child.getAttribute('value') === String(node.value)) ?? options[0];
-  if (selected) node.text = selected.textContent.trim();
+  if (selected) node.android.setTextContent(selected.textContent.trim());
 }
 
 function mediaMatches(query) {
