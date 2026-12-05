@@ -1,7 +1,7 @@
-name: Check visible loading and world frames
+name: Isolate original Android HUD mounting
 on:
   push:
-    branches: [qa/android-visible-world]
+    branches: [qa/android-hud-isolation]
 permissions:
   contents: read
   actions: read

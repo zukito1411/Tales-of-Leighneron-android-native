@@ -37,6 +37,27 @@ PY
 }
 trap cleanup EXIT
 
+# Exercise the real HUD commit independently of the long world preload.
+# This modified APK only runs on this disposable emulator.
+mkdir -p "$qa_root/source"
+(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/src_App_tsx.mjs)
+python3 - "$qa_root/source/assets/app/src_App_tsx.mjs" <<'ISOLATE'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+start = 'function GameCanvas({ onReady, onExit, onRetry, onTryAgain, retryAvailable }) {'
+assert s.count(start) == 1
+s=s.replace(start, start + """
+    (0,node_modules_react.useEffect)(() => {setTimeout(() => {console.log('[qa] mounting original HUD');onReady();},1000);},[]);
+    return null;
+""")
+p.write_text(s)
+ISOLATE
+cp "$unsigned" "$qa_root/isolation.apk"
+(cd "$qa_root/source" && zip -q "$qa_root/isolation.apk" assets/app/src_App_tsx.mjs)
+unsigned="$qa_root/isolation.apk"
+
 # Use the release variant with a throwaway certificate for the emulator.
 # The publish job applies the private, pinned certificate separately.
 "$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
@@ -53,7 +74,7 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
-image='system-images;android-35;google_apis;x86_64'
+image='system-images;android-37.0;google_apis;x86_64'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -211,15 +232,8 @@ image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
 print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
 PYFRAME
 }
-sleep 35
-capture_frame loading
-wait_for_log '[android] World ready' 850
-sleep 12
-capture_frame world
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
-sleep 35
-capture_frame settled
-timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
-"${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
-
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -120
+sleep 18
+capture_frame hud
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -130
+timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/hud.xml || true
+"${adb[@]}" shell cat /data/local/tmp/hud.xml | cut -c1-16000 || true
