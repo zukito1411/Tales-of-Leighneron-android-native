@@ -86,8 +86,7 @@ echo 'Verified the clean-install download prompt'
 "${adb[@]}" shell am force-stop "$package"
 "${adb[@]}" shell "run-as $package mkdir -p no_backup/game-assets-v1"
 uid=$("${adb[@]}" shell "run-as $package id -u" | tr -d '\r')
-python3 - "$uid" <<'PY' |
-  "${adb[@]}" shell -T "run-as $package tar -C no_backup/game-assets-v1 -xf -"
+python3 - "$uid" <<'PY' | "${adb[@]}" shell -T "run-as $package tar -C no_backup/game-assets-v1 -xf -"
 import json
 import sys
 import tarfile
