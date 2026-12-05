@@ -37,6 +37,14 @@ PY
 }
 trap cleanup EXIT
 
+# Instrument this disposable QA APK only.
+mkdir -p "$qa_root/source"
+(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/bundle.mjs assets/app/src_App_tsx.mjs assets/app/src_game_MernondnaGame_ts.mjs)
+python3 android-native/scripts/inspect-frame.py "$qa_root/source/assets/app"
+cp "$unsigned" "$qa_root/inspect.apk"
+(cd "$qa_root/source" && zip -q "$qa_root/inspect.apk" assets/app/*.mjs)
+"$tools/zipalign" -P 16 -f 4 "$qa_root/inspect.apk" "$qa_root/aligned.apk"
+unsigned="$qa_root/aligned.apk"
 # Use the release variant with a throwaway certificate for the emulator.
 # The publish job applies the private, pinned certificate separately.
 "$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
@@ -53,7 +61,7 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
-image='system-images;android-35;google_apis;x86_64'
+image='system-images;android-37.0;google_apis;x86_64'
 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
@@ -211,9 +219,9 @@ image.save(buffer:=io.BytesIO(),format='JPEG',quality=80)
 print('QA_IMAGE_'+sys.argv[2]+' '+base64.b64encode(buffer.getvalue()).decode())
 PYFRAME
 }
-sleep 35
+wait_for_log 'Optimizing atlases' 1100
 capture_frame loading
-wait_for_log '[android] World ready' 850
+wait_for_log '[android] World ready' 1100
 sleep 12
 capture_frame world
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
@@ -223,3 +231,8 @@ timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
 "${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
 
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -120
+
+if wait_for_log '[qa] world isolated' 120; then
+  capture_frame bare
+  "${adb[@]}" logcat -d -s 'JS:V' | grep -E '\[surface\]|\[android startup\]' | tail -100 || true
+fi

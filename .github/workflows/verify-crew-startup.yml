@@ -1,7 +1,7 @@
-name: Check visible loading and world frames
+name: Inspect the Android 17 display and original framebuffer
 on:
   push:
-    branches: [qa/android-visible-world]
+    branches: [qa/android-frame-inspection]
 permissions:
   contents: read
   actions: read
