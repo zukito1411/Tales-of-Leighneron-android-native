@@ -40,7 +40,7 @@ trap cleanup EXIT
 # Exercise the real HUD commit independently of the long world preload.
 # This modified APK only runs on this disposable emulator.
 mkdir -p "$qa_root/source"
-(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/src_App_tsx.mjs)
+(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/src_App_tsx.mjs assets/app/bundle.mjs)
 python3 - "$qa_root/source/assets/app/src_App_tsx.mjs" <<'ISOLATE'
 from pathlib import Path
 import sys
@@ -53,9 +53,21 @@ s=s.replace(start, start + """
     return null;
 """)
 p.write_text(s)
+p=p.with_name('bundle.mjs')
+s=p.read_text()
+for marker, line in [
+("function createNode(tag, props = {}) {", "console.log('[qa create]',tag,props.className);"),
+("function update(node, previous, next) {", "console.log('[qa props]',node.localName,next.className);"),
+("function append(parent, child) {", "console.log('[qa append]',parent.localName,parent.className,child.localName,child.className);"),
+("function renderSvg(svg) {", "console.log('[qa svg]',svg.getAttribute('viewBox'));"),
+("  resetAfterCommit() {", "console.log('[qa commit]');"),
+]:
+    assert s.count(marker)==1,(marker,s.count(marker))
+    s=s.replace(marker,marker+line)
+p.write_text(s)
 ISOLATE
 cp "$unsigned" "$qa_root/isolation.apk"
-(cd "$qa_root/source" && zip -q "$qa_root/isolation.apk" assets/app/src_App_tsx.mjs)
+(cd "$qa_root/source" && zip -q "$qa_root/isolation.apk" assets/app/*.mjs)
 unsigned="$qa_root/isolation.apk"
 
 # Use the release variant with a throwaway certificate for the emulator.
@@ -237,3 +249,7 @@ capture_frame hud
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -130
 timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/hud.xml || true
 "${adb[@]}" shell cat /data/local/tmp/hud.xml | cut -c1-16000 || true
+
+"${adb[@]}" logcat -b crash -d | head -140 || true
+"${adb[@]}" logcat -d | grep -Ei 'panicked|abort message|JNI DETECTED|nativescript|\[qa|F DEBUG' | tail -180 || true
+"${adb[@]}" shell pidof "$package"
