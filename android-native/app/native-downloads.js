@@ -69,8 +69,8 @@ export function AssetDownloadScreen({ status, onReady }) {
       const result = await downloads.prepare();
       if (!result.ready) throw new Error('Some game files are still missing.');
       onReady();
-    } catch (failure) {
-      setError('Download interrupted: ' + failure.message + '. Retry to resume; completed files are kept.');
+    } catch {
+      setError('Check your connection and available storage, then resume the download.');
     } finally {
       await subscription?.remove();
       running.current = false;
@@ -85,7 +85,8 @@ export function AssetDownloadScreen({ status, onReady }) {
       className: 'native-download-track', role: 'progressbar', 'aria-valuemin': 0,
       'aria-valuemax': 100, 'aria-valuenow': Math.floor(percent),
     }, createElement('div', { className: 'native-download-fill', style: { width: percent + '%' } })),
-    createElement('button', { type: 'button', onClick: download, disabled: busy },
+    createElement('button', { type: 'button', onClick: download, disabled: busy,
+      'aria-label': error ? 'Resume download' : 'Download game files' },
       error ? 'Resume download' : 'Download game files'),
   );
 }

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-apk=${1:?Pass the APK to test}
+unsigned=${1:?Pass the unsigned release APK to test}
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}
 qa_root=$(mktemp -d)
 serial=emulator-5558
 package=com.mernondna.rpg25d
 adb=("$sdk/platform-tools/adb" -s "$serial")
+tools="$sdk/build-tools/36.0.0"
 emulator_pid=
 cleanup() {
   local result=$?
@@ -23,6 +24,20 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+
+# Use the release variant with a throwaway certificate for the emulator.
+# The publish job applies the private, pinned certificate separately.
+"$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
+grep -Fq "package: name='$package'" "$qa_root/apk.txt"
+if grep -q '^application-debuggable' "$qa_root/apk.txt"; then
+  echo 'The APK under test must be a release build.' >&2
+  exit 1
+fi
+apk="$qa_root/test-release.apk"
+keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -keysize 2048 \
+  -storepass emulator-test -dname CN=LeighneronEmulatorTest -validity 2 > /dev/null 2>&1
+"$tools/apksigner" sign --ks "$qa_root/test.jks" --ks-key-alias emulator \
+  --ks-pass pass:emulator-test --out "$apk" "$unsigned"
 
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
@@ -55,9 +70,13 @@ test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
 "${adb[@]}" shell wm dismiss-keyguard
 "${adb[@]}" shell wm size 600x1080
 "${adb[@]}" shell wm density 260
+"${adb[@]}" shell wm user-rotation lock 0
 "${adb[@]}" shell svc data disable
 "${adb[@]}" shell svc wifi disable
-"${adb[@]}" install -t "$apk"
+"${adb[@]}" root
+timeout 30 "${adb[@]}" wait-for-device
+test "$("${adb[@]}" shell id -u)" = 0
+"${adb[@]}" install "$apk"
 
 wait_for_log() {
   local message=$1
@@ -65,9 +84,9 @@ wait_for_log() {
   local deadline=$((SECONDS + seconds))
   local last_stage= stage=
   while (( SECONDS < deadline )); do
-    "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' > "$qa_root/app.log"
+    "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' > "$qa_root/app.log"
     if grep -Fq "$message" "$qa_root/app.log"; then return; fi
-    if grep -Eq 'FATAL EXCEPTION|\[android startup\]' "$qa_root/app.log"; then break; fi
+    if grep -Eq 'FATAL EXCEPTION|Fatal signal|\[android startup\]' "$qa_root/app.log"; then break; fi
     stage=$(grep -F '[android artwork]' "$qa_root/app.log" | tail -1 || true)
     if [ -n "$stage" ] && [ "$stage" != "$last_stage" ]; then
       printf '%s\n' "$stage"
@@ -84,22 +103,64 @@ start_game() {
   "${adb[@]}" shell am start -n "$package/com.tns.NativeScriptActivity"
 }
 
+screen() {
+  "${adb[@]}" shell uiautomator dump /data/local/tmp/leighneron-screen.xml > /dev/null || return
+  "${adb[@]}" exec-out cat /data/local/tmp/leighneron-screen.xml > "$qa_root/screen.xml"
+}
+
+tap_menu_button() {
+  local name=$1 point x y
+  for _ in $(seq 1 8); do
+    if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+if root.get("rotation") not in {"1", "3"}:
+    sys.exit("Leighneron did not open in landscape")
+for node in root.iter("node"):
+    if node.get("package") != "com.mernondna.rpg25d" or node.get("enabled") != "true":
+        continue
+    if sys.argv[2] in (node.get("content-desc"), node.get("text")):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+        if x2 > x1 and y2 > y1:
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            break
+else:
+    sys.exit(1)
+PY
+    ); then
+      read -r x y <<< "$point"
+      "${adb[@]}" shell input tap "$x" "$y"
+      return
+    fi
+    sleep 2
+  done
+  printf 'Could not find the enabled %s button in landscape.\n' "$name" >&2
+  return 1
+}
+
 start_game
 wait_for_log '[android] Waiting for game file download' 120
+screen
+grep -Eq 'rotation="[13]"' "$qa_root/screen.xml"
 echo 'Verified the clean-install download prompt'
 
 # The build already checked each archive and source file. Install the same
 # source bytes into the test device's cache for an offline gameplay check.
 "${adb[@]}" shell am force-stop "$package"
-"${adb[@]}" shell "run-as $package mkdir -p no_backup/game-assets-v1"
-uid=$("${adb[@]}" shell "run-as $package id -u" | tr -d '\r')
-python3 - "$uid" <<'PY' | "${adb[@]}" shell -T "run-as $package tar -C no_backup/game-assets-v1 -xf -"
+data_dir="/data/user/0/$package"
+cache="$data_dir/no_backup/game-assets-v1"
+owner=$("${adb[@]}" shell stat -c '%u:%g' "$data_dir")
+label=$("${adb[@]}" shell ls -Zd "$data_dir/no_backup" | awk '{print $1}')
+"${adb[@]}" shell mkdir -p "$cache"
+python3 - <<'PY' | "${adb[@]}" shell -T "tar -C $cache -xf -"
 import json
 import sys
 import tarfile
 from pathlib import Path
 
-uid = int(sys.argv[1])
 manifest = json.loads(Path("android-native/generated/native-assets.json").read_text())
 written = set()
 with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
@@ -109,16 +170,30 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
             continue
         source = Path("public") / name
         entry = archive.gettarinfo(source, arcname=digest)
-        entry.uid = entry.gid = uid
-        entry.uname = entry.gname = ""
         with source.open("rb") as data:
             archive.addfile(entry, data)
         written.add(digest)
 PY
+"${adb[@]}" shell chown -R "$owner" "$cache"
+"${adb[@]}" shell chcon -R "$label" "$cache"
 start_game
 wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
-sleep 5
-"${adb[@]}" shell input tap 300 866
-wait_for_log '[android] World ready' 1200
+tap_menu_button 'Start New Game'
+wait_for_log '[android] World ready' 850
+sleep 6
+"${adb[@]}" shell pidof "$package"
+save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
+checkpoint="$data_dir/files/game-storage/entry-$save_key"
+"${adb[@]}" exec-out cat "$checkpoint" | jq -e '.version == 7 and .state.level >= 1' > /dev/null
 echo 'Started a new game and rendered the first world frame offline'
+
+# Restart the app process so Continue has to read the saved checkpoint from disk.
+"${adb[@]}" shell am force-stop "$package"
+start_game
+wait_for_log '[android] Game menu mounted' 120
+tap_menu_button Continue
+wait_for_log '[android] World ready' 850
+sleep 6
+"${adb[@]}" shell pidof "$package"
+echo 'Continued the saved game offline after restarting the app'

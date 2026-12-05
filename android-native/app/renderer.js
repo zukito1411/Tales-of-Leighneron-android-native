@@ -136,7 +136,7 @@ export const reconciler = createReconciler({
 
 export function renderApp(App, container, onError) {
   const root = reconciler.createContainer(
-    container, ConcurrentRoot, null, false, null, '', onError, onError, onError, null,
+    container, ConcurrentRoot, null, false, null, '', onError, reportReactIssue, reportReactIssue, null,
   );
   reconciler.updateContainerSync(createElement(App), root, null, null);
   reconciler.flushSyncWork();
@@ -144,4 +144,8 @@ export function renderApp(App, container, onError) {
     reconciler.updateContainerSync(null, root, null, null);
     reconciler.flushSyncWork();
   };
+}
+
+function reportReactIssue(error) {
+  console.warn('[android react]', error);
 }

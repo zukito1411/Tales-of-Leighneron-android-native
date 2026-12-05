@@ -58,11 +58,18 @@ public final class NativeGameAssets {
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inScaled = false;
                 bitmap = BitmapFactory.decodeFile(path, options);
-            } catch (RuntimeException error) {
+            } catch (RuntimeException | OutOfMemoryError error) {
                 bitmap = null;
             }
             Bitmap decoded = bitmap;
-            main.post(() -> listener.complete(decoded));
+            main.post(() -> {
+                try {
+                    listener.complete(decoded);
+                } finally {
+                    // The synchronous canvas upload copies the bitmap's pixels.
+                    if (decoded != null) decoded.recycle();
+                }
+            });
         });
     }
 

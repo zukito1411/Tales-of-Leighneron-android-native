@@ -434,7 +434,7 @@ index 9a8d7f1..6206e9c 100644
  writeFileSync('asset-packs/inventory.json',JSON.stringify(paths));
  execFileSync('python3',['scripts/pack-android-assets.py'],{stdio:'inherit'});
 diff --git a/src/App.tsx b/src/App.tsx
-index 91a1912..d1f6fa6 100644
+index 91a1912..feb97bf 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -29,6 +29,9 @@ import {LevelUpNotice} from './components/LevelUpNotice';
@@ -447,7 +447,7 @@ index 91a1912..d1f6fa6 100644
  export default function App() {
    const [playing, setPlaying] = useState(false);
    // Continue must not write a checkpoint until Phaser has a playable world.
-@@ -144,9 +147,9 @@ export default function App() {
+@@ -144,18 +147,18 @@ export default function App() {
      setMenuMessage(getSaveRecoveryNotice() ?? 'No saved game is available to continue.');
    };
  
@@ -459,6 +459,17 @@ index 91a1912..d1f6fa6 100644
      if (saved) loadGame();
      const ambience = useGameStore.getState().weatherAudio;
      allowExplicitNewGame();
+     resetGame();
+     freshStartup.current=true;
+     useGameStore.getState().hydrate({ weatherAudio: ambience });
+-    if (!saveGame()) setMenuMessage('The new game started, but could not be saved on this device.');
++    if (!nativeAndroid && !saveGame()) setMenuMessage('The new game started, but could not be saved on this device.');
+     else setMenuMessage(null);
+-    setCanContinue(true);
++    setCanContinue(nativeAndroid ? hasSavedGame() : true);
+     setStartupRetryUsed(false);
+     setWorldReady(false);
+     setPlaying(true);
 @@ -205,8 +208,10 @@ export default function App() {
            setPlaying(false);
            setCanContinue(hasSavedGame());
@@ -473,35 +484,78 @@ index 91a1912..d1f6fa6 100644
          <MapPanel />
          <InventoryPanel />
 diff --git a/src/components/GameCanvas.tsx b/src/components/GameCanvas.tsx
-index f92dc3f..284591d 100644
+index f92dc3f..19e7af0 100644
 --- a/src/components/GameCanvas.tsx
 +++ b/src/components/GameCanvas.tsx
-@@ -12,6 +12,7 @@ import {GraphicsReportControls} from './GraphicsReportControls';
+@@ -12,6 +12,8 @@ import {GraphicsReportControls} from './GraphicsReportControls';
  import {recordGraphicsFault,graphicsError} from '../utils/graphicsRecoveryReport';
  
  declare global { interface Window { __mernondnaGame?: Phaser.Game } }
 +declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
  
  const LOADING_QUOTES=[
    '“The roads are honest, lad. It is people who lie about where they lead.”',
-@@ -68,6 +69,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -68,6 +70,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
      void waitForGameDisposal().then(()=>{
        if(disposed||recovering)return;
        game=createMernondnaGame(canvasHost);
-+      if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__)
++      if(nativeAndroid)
 +        game.registry.events.on('changedata-loadingStage',(_holder:unknown,stage:unknown)=>console.info('[android artwork]',stage));
        if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;
      }).catch(failed);
      let lastAdvance=Date.now(),lastProgress=-1,stalled=false,initialCheckpointSaved=false,loadingStage='',lastAsset='';
-@@ -94,6 +97,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+@@ -79,7 +83,11 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+       setGraphicsRecovering(current=>current===restoring?current:restoring);
+       if(restoring){lastAdvance=Date.now();return;}
+       const presentationError=game.registry.get('presentationError');
+-      if(typeof presentationError==='string'){setError(presentationError);return;}
++      if(typeof presentationError==='string'){
++        if(nativeAndroid&&!initialCheckpointSaved){failed(presentationError);return;}
++        setError(nativeAndroid?'Return to the main menu to reopen your journey.':presentationError);
++        return;
++      }
+       const assetError=game.registry.get('assetError');
+       if(typeof assetError==='string'){failed(new Error(assetError));return;}
+       const progress=game.registry.get('loadingProgress');
+@@ -94,6 +102,8 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
            initialCheckpointSaved=true;
            if(!saveGame())console.warn('[save] World-ready checkpoint could not be saved.');
            onReady();
-+          if(typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__)
++          if(nativeAndroid)
 +            console.info('[android] World ready');
          }
        }
        if(typeof progress==='number'&&progress>lastProgress+.001){lastProgress=progress;lastAdvance=Date.now();}
+@@ -146,6 +156,6 @@ export function GameCanvas({onReady,onExit,onRetry,retryAvailable}:{onReady:()=>
+         <button type="button" onClick={onExit}>Return to Main Menu</button>
+       </div>
+     </div>}
+-    {graphicsRecovering&&!error&&<div className="startup-failure" role="status" aria-live="polite"><h2>Restoring your view</h2><p>Your journey is paused while the graphics recover.</p><GraphicsReportControls/><button onClick={onExit}>Return to Main Menu</button></div>}
+-    {error&&<div className="startup-failure" role="alert"><h2>Your journey is waiting</h2><p>{error}</p><button onClick={()=>window.location.reload()}>Try again</button><button onClick={()=>{void refreshOfflineGameFiles();}}>Refresh game files (keeps save)</button><div className="game-recovery-controls"><SaveTransferControls exportOnly storedOnly/><GraphicsReportControls/><button onClick={onExit}>Return to Main Menu</button></div></div>}</>;
++    {graphicsRecovering&&!error&&<div className="startup-failure" role="status" aria-live="polite"><h2>Restoring your view</h2><p>Your journey is paused while the graphics recover.</p>{!nativeAndroid&&<GraphicsReportControls/>}<button onClick={onExit}>Return to Main Menu</button></div>}
++    {error&&<div className="startup-failure" role="alert"><h2>Your journey is waiting</h2><p>{error}</p><button onClick={()=>window.location.reload()}>Try again</button>{!nativeAndroid&&<button onClick={()=>{void refreshOfflineGameFiles();}}>Refresh game files (keeps save)</button>}<div className="game-recovery-controls"><SaveTransferControls exportOnly storedOnly/>{!nativeAndroid&&<GraphicsReportControls/>}<button onClick={onExit}>Return to Main Menu</button></div></div>}</>;
+ }
+diff --git a/src/components/GraphicsEffectsControl.tsx b/src/components/GraphicsEffectsControl.tsx
+index be2572f..f41d00f 100644
+--- a/src/components/GraphicsEffectsControl.tsx
++++ b/src/components/GraphicsEffectsControl.tsx
+@@ -1,5 +1,5 @@
+ import {useState} from 'react';
+-import {getFrameDiagnosticsEnabled,setFrameDiagnosticsEnabled} from '../game/presentation25d/renderDiagnostics';
++import {frameDiagnosticsAvailable,getFrameDiagnosticsEnabled,setFrameDiagnosticsEnabled} from '../game/presentation25d/renderDiagnostics';
+ import {getGraphicEffects,setGraphicEffect,resetGraphicEffects,type GraphicEffectKey} from '../game/systems/graphicsEffects';
+ 
+ // LEIGHNERON_MOBILE_GRAPHICS_NPC_FIX_V1
+@@ -38,7 +38,7 @@ export function GraphicsEffectsControl(){
+     }}/>
+     <span><strong>{option.title}</strong><small>{option.description}</small></span>
+    </label>)}
+-   <label className="graphics-effect-toggle"><input type="checkbox" checked={frameDiagnostics} onChange={e=>{setFrameDiagnosticsEnabled(e.target.checked);setFrameDiagnostics(e.target.checked);}}/><span><strong>Show frame-time diagnostics</strong><small>Shows raw frame times, slow frames, CPU work and GPU time where supported.</small></span></label>
++   {frameDiagnosticsAvailable&&<label className="graphics-effect-toggle"><input type="checkbox" checked={frameDiagnostics} onChange={e=>{setFrameDiagnosticsEnabled(e.target.checked);setFrameDiagnostics(e.target.checked);}}/><span><strong>Show frame-time diagnostics</strong><small>Shows raw frame times, slow frames, CPU work and GPU time where supported.</small></span></label>}
+    <button type="button" className="graphics-effects-reset" onClick={()=>{
+     resetGraphicEffects();setEffects({...getGraphicEffects()});
+    }}>Restore recommended defaults</button>
 diff --git a/src/components/GraphicsQualityControl.tsx b/src/components/GraphicsQualityControl.tsx
 index adea93d..1fd5312 100644
 --- a/src/components/GraphicsQualityControl.tsx
@@ -515,10 +569,43 @@ index adea93d..1fd5312 100644
      <select value={quality} onChange={e => {
        const next = e.target.value as EffectsQuality;
        setQuality(next); setEffectsQuality(next);
+diff --git a/src/components/GraphicsReportControls.tsx b/src/components/GraphicsReportControls.tsx
+index 1089f3a..c2e4d9b 100644
+--- a/src/components/GraphicsReportControls.tsx
++++ b/src/components/GraphicsReportControls.tsx
+@@ -4,6 +4,8 @@ import {saveVerifiedNativeBackup,type NativeBackupBridge} from '../utils/nativeB
+ import {GRAPHICS_REPORT_EVENT,graphicsReportExport,hasGraphicsReport} from '../utils/graphicsRecoveryReport';
+ 
+ const NativeFiles=registerPlugin<NativeBackupBridge>('SaveFiles');
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
+ /** Reuse the existing verified on-device file writer, independently of saves. */
+ export function GraphicsReportControls(){
+   const [available,setAvailable]=useState(hasGraphicsReport);
+@@ -13,7 +15,7 @@ export function GraphicsReportControls(){
+     window.addEventListener(GRAPHICS_REPORT_EVENT,changed);
+     return ()=>window.removeEventListener(GRAPHICS_REPORT_EVENT,changed);
+   },[]);
+-  if(!available)return null;
++  if(nativeAndroid||!available)return null;
+   const exportReport=async()=>{
+     if(busy)return;setBusy(true);setMessage('');
+     try{
 diff --git a/src/components/HomeMenu.tsx b/src/components/HomeMenu.tsx
-index e0f9683..e09b3a2 100644
+index e0f9683..597a74a 100644
 --- a/src/components/HomeMenu.tsx
 +++ b/src/components/HomeMenu.tsx
+@@ -55,8 +55,8 @@ export function HomeMenu({ canContinue, message, onContinue, onNewGame }: HomeMe
+       <TitleArtwork/>
+       <div className="home-menu-actions">
+         <p className="home-menu-message">2.5D edition</p>
+-        <button type="button" className="home-menu-button primary" disabled={!canContinue} onClick={onContinue}>Continue</button>
+-        <button type="button" className="home-menu-button" onClick={onNewGame}>Start New Game</button>
++        <button type="button" className="home-menu-button primary" aria-label="Continue" disabled={!canContinue} onClick={onContinue}>Continue</button>
++        <button type="button" className="home-menu-button" aria-label="Start New Game" onClick={onNewGame}>Start New Game</button>
+         <button type="button" className="home-menu-button" onClick={() => setOptionsOpen(true)}>Options</button>
+         {message && <p className="home-menu-message" role="status">{message}</p>}
+       </div>
 @@ -71,7 +71,7 @@ export function HomeMenu({ canContinue, message, onContinue, onNewGame }: HomeMe
                <button type="button" aria-label="Close options" onClick={() => setOptionsOpen(false)}>×</button>
              </header>
@@ -554,11 +641,63 @@ index 86ddb4d..5dc94eb 100644
               awaken(npcId,id);saveGame();
             }}>{`Awaken · ${AWAKENING_HEART_COST} hearts`}</button>}
           </div>}
+diff --git a/src/components/PausePanel.tsx b/src/components/PausePanel.tsx
+index 05bd973..e9f7b54 100644
+--- a/src/components/PausePanel.tsx
++++ b/src/components/PausePanel.tsx
+@@ -6,6 +6,9 @@ import {SaveTransferControls} from './SaveTransferControls';
+ import {CameraSettingsControl} from './CameraSettingsControl';
+ import {ControlsSettingsControl} from './ControlsSettingsControl';
+ 
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
++
+ export function PausePanel({onReturnHome,canReturnHome}:{onReturnHome:()=>void;canReturnHome:boolean}) {
+   const panel = useGameStore((s) => s.panel);
+   const close = useGameStore((s) => s.closePanel);
+@@ -14,6 +17,14 @@ export function PausePanel({onReturnHome,canReturnHome}:{onReturnHome:()=>void;c
+   const recovery=getSaveRecoveryNotice();
+   if (panel !== 'pause') return null;
+ 
++  const saveCheckpoint=()=>{
++    const saved=saveGame();
++    const unavailable=nativeAndroid?'Could not save your progress. Try again or export a backup.'
++      :getSaveFailureReason()??'Saving is unavailable. Check browser storage.';
++    showToast(saved?'Game saved and verified locally.':unavailable);
++    close();
++  };
++
+   return (
+     <div className="overlay-backdrop" role="dialog" aria-modal="true" aria-label="Game menu">
+       <section className="panel pause-panel">
+@@ -24,7 +35,7 @@ export function PausePanel({onReturnHome,canReturnHome}:{onReturnHome:()=>void;c
+           <CameraSettingsControl />
+           <ControlsSettingsControl/>
+           <button type="button" onClick={()=>{useGameStore.getState().hydrate({weatherAudio:!ambience});window.dispatchEvent(new Event('mernondna-weather-audio'));}}>World sounds: {ambience?'on':'off'}</button>
+-          <button type="button" onClick={() => { const saved = saveGame(); showToast(saved ? 'Game saved and verified locally.' : getSaveFailureReason() ?? 'Saving is unavailable. Check browser storage.'); close(); }}>Save game</button>
++          <button type="button" onClick={saveCheckpoint}>Save game</button>
+           <SaveTransferControls/>
+           <button type="button" disabled={!canReturnHome} onClick={onReturnHome}>Return to Home</button>
+         </div>
 diff --git a/src/components/SaveTransferControls.tsx b/src/components/SaveTransferControls.tsx
-index 3ec9f78..8c880fd 100644
+index 3ec9f78..c1b0327 100644
 --- a/src/components/SaveTransferControls.tsx
 +++ b/src/components/SaveTransferControls.tsx
-@@ -61,11 +61,11 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+@@ -8,6 +8,8 @@ interface SaveFilesNative extends NativeBackupBridge {
+ }
+ const NativeSaveFiles=registerPlugin<SaveFilesNative>('SaveFiles');
+ const MAX_IMPORT_BYTES=64*1024*1024;
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
+ 
+ /** Save transfers stay on-device. Android uses the system document picker;
+  * browsers use Web Share or downloadable JSON plus the HTML file picker. */
+@@ -57,15 +59,15 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+         setMessage(`Requested backup download (${backup.copies} copies). Check your Downloads folder.`);
+       }finally{window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+     }catch(error){
+-      setMessage(error instanceof Error?error.message:'Could not export the backup.');
++      setMessage(!nativeAndroid&&error instanceof Error?error.message:'Could not export the backup.');
      }finally{setBusy(false);}
    };
  
@@ -572,16 +711,19 @@ index 3ec9f78..8c880fd 100644
        `Import level ${preview.level} save from ${timestamp} (${preview.source})?\n\n`+
        'Your current primary save will be backed up before replacement. The game will reload. '+
        'Keep an exported backup for extra safety.'
-@@ -82,7 +82,7 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+@@ -82,9 +84,9 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
      setMessage(null);
      try{
        const {content}=await NativeSaveFiles.importJson();
 -      restoreJson(content);
 +      await restoreJson(content);
      }catch(error){
-       setMessage(error instanceof Error?error.message:'Could not import the selected backup.');
+-      setMessage(error instanceof Error?error.message:'Could not import the selected backup.');
++      setMessage(!nativeAndroid&&error instanceof Error?error.message:'Choose a Tales of Leighneron save backup to import.');
      }finally{setBusy(false);}
-@@ -98,7 +98,7 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
+   };
+ 
+@@ -98,7 +100,7 @@ export function SaveTransferControls({exportOnly=false,storedOnly=false}:{export
      }
      setBusy(true);
      setMessage(null);
@@ -669,11 +811,118 @@ index d6f12ef..a8d2cb5 100644
      // Submit a game frame on every browser rAF (up to screen refresh).
      // The nominal target is a timing reference, not an FPS ceiling.
      // Arcade physics below remains independently fixed at 60 Hz.
+diff --git a/src/game/presentation25d/renderDiagnostics.ts b/src/game/presentation25d/renderDiagnostics.ts
+index d220bea..8d4c826 100644
+--- a/src/game/presentation25d/renderDiagnostics.ts
++++ b/src/game/presentation25d/renderDiagnostics.ts
+@@ -1,10 +1,14 @@
+ const STORAGE_KEY='leighneron:2.5d-frame-times';
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++export const frameDiagnosticsAvailable=typeof __LEIGHNERON_NATIVE_ANDROID__==='undefined'||!__LEIGHNERON_NATIVE_ANDROID__;
+ export const FRAME_DIAGNOSTICS_EVENT='leighneron:2.5d-frame-times-changed';
+ export function getFrameDiagnosticsEnabled(){
++  if(!frameDiagnosticsAvailable)return false;
+   try{return window.localStorage.getItem(STORAGE_KEY)==='1';}
+   catch{return false;}
+ }
+ export function setFrameDiagnosticsEnabled(enabled:boolean){
++  if(!frameDiagnosticsAvailable)return;
+   try{window.localStorage.setItem(STORAGE_KEY,enabled?'1':'0');}
+   catch{/* Private storage may be restricted. Current session still receives the event. */}
+   window.dispatchEvent(new CustomEvent(FRAME_DIAGNOSTICS_EVENT,{detail:enabled}));
 diff --git a/src/game/scenes/BootScene.ts b/src/game/scenes/BootScene.ts
-index 13d6da8..192697c 100644
+index 13d6da8..991d2b0 100644
 --- a/src/game/scenes/BootScene.ts
 +++ b/src/game/scenes/BootScene.ts
-@@ -340,6 +340,7 @@ export class BootScene extends Phaser.Scene {
+@@ -2,7 +2,7 @@ import {PAINTED_MODEL_ATLASES} from '../presentation25d/PaintedMaterials';
+ import {preparePresentationSource} from '../presentation25d/resourcePreparation';
+ import Phaser from 'phaser';
+ import {installBootImageLoading} from '../systems/BootImageLoading';
+-import {isGameDisposing} from '../systems/gameLifetime';
++import {GAME_DISPOSING,isGameDisposing} from '../systems/gameLifetime';
+ import {heroBodySource,heroGrip} from '../../data/modularHero';
+ import {heroFrameData} from '../systems/heroFrameData';
+ import {isolateAtlasFrames} from '../systems/AtlasFrameIsolation';
+@@ -56,7 +56,8 @@ import {SQUIRREL_PATH,SQUIRREL_SOURCE,prepareSquirrelArt} from '../systems/Squir
+ import {BIRD_PATH,BIRD_SOURCE,prepareWoodlandBirdArt} from '../systems/WoodlandBirdArt';
+ import {GULL_PATH,GULL_SOURCE,prepareCoastalGullArt} from '../systems/CoastalGullArt';
+ 
+-
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
+ 
+ // Generated sprite sheets contain almost-transparent stray pixels outside the
+ // actual character. Use a visibility threshold before calculating render scale.
+@@ -105,7 +106,7 @@ export class BootScene extends Phaser.Scene {
+    * sprite sizes before preparing any generated atlases. */
+   private repairSpriteSources():boolean {
+     const required=new Map<string,{expected?:readonly [number,number];name:string}>();
+-    for(const sheet of ART_SHEETS.filter(s=>!s.streamed&&s.key!=='walls'&&!isVarkhulTexture(s.key))){
++    for(const sheet of ART_SHEETS.filter(s=>!nativeAndroid&&!s.streamed&&s.key!=='walls'&&!isVarkhulTexture(s.key))){
+       if(sheet.sources?.length){
+         for(const frame of sheet.sources){
+           const expected=sheet.key==='leigneron'?undefined:frame.imageSize;
+@@ -193,7 +194,9 @@ export class BootScene extends Phaser.Scene {
+     this.failures.length = 0;
+     this.registry.set('loadingProgress',0);
+     this.registry.set('loadingStage','Loading artwork');
+-    this.load.on('progress',(progress:number)=>this.registry.set('loadingProgress',progress));
++    this.load.on('progress',(progress:number)=>{
++      if(this.startupPhase!=='preparing')this.registry.set('loadingProgress',progress);
++    });
+     this.load.on('loaderror', (file: Phaser.Loader.File) => {
+       this.registry.set('loadingLastAsset',String(file.key)+' (load error)');
+       if (file.type === 'audio') {
+@@ -235,6 +238,7 @@ export class BootScene extends Phaser.Scene {
+       this.load.image(`refined-source:${art.id}:${state}`,refinedEnemyPath(art.id,state));
+     for(const page of VARKHUL_ATLAS_PAGES)this.load.image('varkhul-source:'+page.texture,page.path);
+ 
++    if(nativeAndroid)return;
+     const files = new Set<string>();
+     for (const sheet of ART_SHEETS.filter(s => !s.streamed&&s.key !== 'walls'&&!isVarkhulTexture(s.key))) {
+       if (sheet.sources) {
+@@ -253,6 +257,27 @@ export class BootScene extends Phaser.Scene {
+     await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+   }
+ 
++  private async loadRegisteredSheet(sheet:(typeof ART_SHEETS)[number]){
++    const paths=new Set(sheet.sources?.length?sheet.sources.map(source=>source.path):[sheet.path]);
++    const missing=[...paths].filter(path=>!this.textures.exists(`source:${path}`));
++    if(!missing.length)return;
++    for(const path of missing)this.load.image(`source:${path}`,heroBodySource(path));
++    await new Promise<void>(resolve=>{
++      const done=()=>{
++        this.load.off(Phaser.Loader.Events.COMPLETE,done);
++        this.game.events.off(GAME_DISPOSING,done);
++        resolve();
++      };
++      this.load.once(Phaser.Loader.Events.COMPLETE,done);
++      this.game.events.once(GAME_DISPOSING,done);
++      this.load.start();
++    });
++    if(!this.startupActive())return;
++    for(const path of missing){
++      if(!this.textures.exists(`source:${path}`))throw new Error(`Could not load ${path}`);
++    }
++  }
++
+   async prepareRegisteredSheets(sheets:typeof ART_SHEETS=ART_SHEETS.filter(s=>!s.streamed&&!isVarkhulTexture(s.key))){
+     const pixels = new Map<string, { data: Uint8ClampedArray; width: number }>();
+     const remainingSources=new Map<string,number>();
+@@ -270,6 +295,12 @@ export class BootScene extends Phaser.Scene {
+     for (const sheet of sheets.filter(s => s.key !== 'walls')) {
+       if(!this.startupActive())return loaded;
+       this.registry.set('loadingStage',`Preparing sprite sheets ${++sheetsPrepared}/${totalSheets}`);
++      // Decode only the source boards needed by the next atlas. Each can be
++      // released after its last use instead of retaining the whole set at boot.
++      if(nativeAndroid){
++        await this.loadRegisteredSheet(sheet);
++        if(!this.startupActive())return loaded;
++      }
+       // Some multi-source sheets use a descriptive path that is not itself
+       // queued as an image. The first registered frame source is the correct
+       // reference for those sheets; never accept Phaser's missing placeholder.
+@@ -340,6 +371,7 @@ export class BootScene extends Phaser.Scene {
              data: context.getImageData(0, 0, canvas.width, canvas.height).data,
              width: canvas.width
            });
@@ -681,6 +930,25 @@ index 13d6da8..192697c 100644
            loaded.add(pixelPath);
          }
  
+@@ -581,11 +613,13 @@ export class BootScene extends Phaser.Scene {
+     if (this.failures.length) {
+       const message = `Art could not load:\n${this.failures.join('\n')}\nCheck public/assets and the pack manifests, then reload.`;
+       this.registry.set('assetError', message);
+-      const density=renderDensity(this);
+-      this.add.text(20*density,20*density,message,{
+-        fontSize: `${16*density}px`, color: '#ffe1bd',
+-        wordWrap: { width: Math.max(280*density,this.scale.width-40*density) }
+-      });
++      if(!nativeAndroid){
++        const density=renderDensity(this);
++        this.add.text(20*density,20*density,message,{
++          fontSize: `${16*density}px`, color: '#ffe1bd',
++          wordWrap: { width: Math.max(280*density,this.scale.width-40*density) }
++        });
++      }
+       return;
+     }
+     this.registry.set('loadingStage','Preparing essential artwork');
 diff --git a/src/game/systems/spriteArt.ts b/src/game/systems/spriteArt.ts
 index 6a0855c..12a6224 100644
 --- a/src/game/systems/spriteArt.ts

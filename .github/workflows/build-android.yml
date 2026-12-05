@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     outputs:
       version-code: ${{ steps.release.outputs.version-code }}
       version-name: ${{ steps.release.outputs.version-name }}
@@ -55,7 +55,7 @@ jobs:
               }
           }
           GRADLE
-      - name: Build the development APK and asset packs
+      - name: Prepare native Android and build the asset packs
         working-directory: game-source
         run: |
           npm ci
@@ -63,28 +63,13 @@ jobs:
           npm run test:types
           npm exec --no -- tsc -p tsconfig.node.json --noEmit
           npm run build:apk --prefix android-native
-      - name: Verify APK signature and original download packs
-        working-directory: game-source
+      - name: Fetch the published asset-pack index
         shell: bash
         run: |
           set -euo pipefail
-          apk=android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          grep -q "^package: name='com.mernondna.rpg25d'" "$RUNNER_TEMP/apk-badging.txt"
           curl --fail --location --retry 3 --silent --show-error \
             https://api.github.com/repos/zukito1411/tales-of-leighneron-2-5d/releases/tags/leighneron-assets-v1 \
             -o "$RUNNER_TEMP/hosted-assets.json"
-          python3 android-native/scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
-          mkdir -p "$RUNNER_TEMP/android-apk"
-          mv "$apk" "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tales-of-Leighneron-Native-Android-APK
-          path: ${{ runner.temp }}/android-apk/Tales-of-Leighneron-Native-Android.apk
-          if-no-files-found: error
-          compression-level: 0
       - name: Upload separate asset packs
         uses: actions/upload-artifact@v4
         with:
@@ -95,7 +80,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Assemble and verify the unsigned release APK
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         id: release
         working-directory: game-source/android-native
         run: |
@@ -109,6 +93,9 @@ jobs:
           apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
           printf 'version-code=%s\nversion-name=%s\n' "$version_code" "$version_name" >> "$GITHUB_OUTPUT"
+      - name: Check landscape, new game and offline save resume
+        working-directory: game-source
+        run: bash android-native/scripts/smoke-android.sh android-native/platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Upload the unsigned APK for signing
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
@@ -118,9 +105,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Check offline launch and first world frame
-        working-directory: game-source
-        run: bash android-native/scripts/smoke-android.sh "$RUNNER_TEMP/android-apk/Tales-of-Leighneron-Native-Android.apk"
 
   publish:
     name: Publish the signed Android APK
@@ -152,7 +136,7 @@ jobs:
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_25D_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_25D_STORE_PASSWORD || secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_25D_STORE_PASSWORD || secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_25D_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_25D_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
         run: bash android-native/scripts/sign-release-apk.sh unsigned/app-release-unsigned.apk release-assets

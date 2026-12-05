@@ -44,6 +44,20 @@ export function installNativeAssetLoading() {
     });
   };
   const prototype = HTMLImageElement.prototype;
+  const imageComplete = Object.getOwnPropertyDescriptor(prototype, 'complete');
+  Object.defineProperty(prototype, 'complete', {
+    ...imageComplete,
+    set(complete) {
+      // The canvas polyfill calls onload directly. A cancelled Phaser loader
+      // clears that callback while Android may still be finishing the decode.
+      imageComplete.set.call(this, false);
+      if (complete) {
+        this._complete = true;
+        this.dispatchEvent({ type: 'load', target: this });
+        this.onload?.();
+      }
+    },
+  });
   const imageSource = Object.getOwnPropertyDescriptor(prototype, 'src');
   Object.defineProperty(prototype, 'src', {
     ...imageSource,
