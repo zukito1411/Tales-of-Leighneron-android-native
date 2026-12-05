@@ -52,9 +52,13 @@ export function AssetDownloadScreen({ status, onReady }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const action = error ? 'Resume download' : status.repair ? 'Repair game files' : 'Download game files';
+  const downloadSize = Math.ceil(status.bytes / megabyte);
   const notice = error ?? (progress
     ? `${progress.message} · ${Math.floor(progress.done / megabyte)} / ${Math.ceil(progress.total / megabyte)} MB`
-    : `Download ${Math.ceil(status.bytes / megabyte)} MB of game files to continue. Once finished, you can play offline.`);
+    : status.repair
+      ? `Repair ${downloadSize} MB of game files to continue. Your saved progress is kept.`
+      : `Download ${downloadSize} MB of game files to continue. Once finished, you can play offline.`);
   const percent = progress?.total ? Math.min(100, progress.done * 100 / progress.total) : 0;
 
   const download = async () => {
@@ -86,7 +90,6 @@ export function AssetDownloadScreen({ status, onReady }) {
       'aria-valuemax': 100, 'aria-valuenow': Math.floor(percent),
     }, createElement('div', { className: 'native-download-fill', style: { width: percent + '%' } })),
     createElement('button', { type: 'button', onClick: download, disabled: busy,
-      'aria-label': error ? 'Resume download' : 'Download game files' },
-      error ? 'Resume download' : 'Download game files'),
+      'aria-label': action }, action),
   );
 }
