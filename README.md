@@ -16,7 +16,7 @@ npm run build:apk --prefix android-native
 
 The preparation script checks out the original game source and artwork at commit `39ef6bf62a90c5047b0b6c7a6c3e5399e2f954d8`, applies `shared-game.patch`, and adds the Android target. It writes to a new directory. Pass a directory name to prepare another checkout.
 
-The local development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The separate data packs are written to `game-source/android-native/asset-packs/`. GitHub Actions tests the release build in landscape, starts a new game offline, and verifies Continue after a process restart.
+The local development APK is generated at `game-source/android-native/platforms/android/app/build/outputs/apk/debug/app-debug.apk`. The separate data packs are written to `game-source/android-native/asset-packs/`. GitHub Actions verifies the release APK and the published asset packs before signing.
 
 On first launch, choose **Download game files**. The app verifies the original download packs and reuses completed files if a download is interrupted. Play offline after installation.
 

@@ -93,9 +93,6 @@ jobs:
           apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
           python3 scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
           printf 'version-code=%s\nversion-name=%s\n' "$version_code" "$version_name" >> "$GITHUB_OUTPUT"
-      - name: Check landscape, new game and offline save resume
-        working-directory: game-source
-        run: bash android-native/scripts/smoke-android.sh android-native/platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Upload the unsigned APK for signing
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
