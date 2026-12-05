@@ -52,18 +52,15 @@ s=s.replace(start, start + """
     (0,node_modules_react.useEffect)(() => {setTimeout(() => {console.log('[qa] mounting original HUD');onReady();},1000);},[]);
     return null;
 """)
+for marker, event in [('input/* mobileInput */.N.setMove(x, y);', "if (x > .4) console.log('[qa movement]', x, y);"), ('input/* mobileInput */.N.releaseMove();', "console.log('[qa release]');")]:
+    assert s.count(marker) == 1, marker
+    s=s.replace(marker, marker + event)
 p.write_text(s)
 p=p.with_name('bundle.mjs')
 s=p.read_text()
 s=s.replace('height: fit-content;', 'height: auto;').replace('width:max-content','width:auto').replace('width: max-content','width: auto')
 p.write_text(s)
-p=p.with_name('vendor.mjs')
-s=p.read_text()
-marker='view.syncStyleParts(this._d0, this._d1, this._d2, this._d3);'
-assert s.count(marker)==1
-s=s.replace(marker,"""console.log('[qa style]', String(view.getClass().getSimpleName()), this.width, this.height, this.insetLeft, this.insetTop, this.marginLeft);
-                """ + marker)
-p.write_text(s)
+
 ISOLATE
 cp "$unsigned" "$qa_root/isolation.apk"
 (cd "$qa_root/source" && zip -q "$qa_root/isolation.apk" assets/app/*.mjs)
@@ -245,10 +242,7 @@ PYFRAME
 }
 sleep 18
 capture_frame hud
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -130
-timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/hud.xml || true
-"${adb[@]}" shell cat /data/local/tmp/hud.xml | cut -c1-16000 || true
-
-"${adb[@]}" logcat -b crash -d | head -140 || true
-"${adb[@]}" logcat -d | grep -Ei 'panicked|abort message|JNI DETECTED|nativescript|\[qa|F DEBUG' | tail -180 || true
+"${adb[@]}" shell input swipe 145 467 205 467 1200
+wait_for_log '[qa movement]' 15
+wait_for_log '[qa release]' 15
 "${adb[@]}" shell pidof "$package"
