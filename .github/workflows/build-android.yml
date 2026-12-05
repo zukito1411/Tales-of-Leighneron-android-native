@@ -128,15 +128,10 @@ jobs:
         with:
           name: Android-Unsigned-Release
           path: unsigned
-      - name: Sign with the existing Leighneron certificate
+      - name: Sign with the permanent Leighneron release key
         id: sign
         env:
           GH_TOKEN: ${{ github.token }}
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_25D_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_25D_STORE_PASSWORD || secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_25D_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_25D_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
         run: bash android-native/scripts/sign-release-apk.sh unsigned/app-release-unsigned.apk release-assets
       - name: Publish the APK and SHA-256 checksum
         env:

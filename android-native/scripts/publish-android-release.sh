@@ -40,8 +40,9 @@ if [[ -n "$release" ]]; then
         exit 0
     fi
 else
-    printf '%s\n' 'Standalone native Android build with the existing Leighneron signing certificate.' '' \
+    printf '%s\n' 'Standalone native Android build signed with the permanent Leighneron native release key.' '' \
         'Install the APK, then choose **Download game files** on first launch. The game verifies the [separately hosted asset packs](https://github.com/zukito1411/tales-of-leighneron-2-5d/releases/tag/leighneron-assets-v1) and supports offline play after downloading them.' '' \
+        'If you have an older Leighneron APK signed with a different key, use **Export Save Backup** before uninstalling it and **Import Save Backup** after installing this build.' '' \
         "$commit_note" "$signer_note" > "$directory/release-notes.md"
     gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
         --title "$title" --notes-file "$directory/release-notes.md"
