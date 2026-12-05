@@ -831,7 +831,7 @@ index d220bea..8d4c826 100644
    catch{/* Private storage may be restricted. Current session still receives the event. */}
    window.dispatchEvent(new CustomEvent(FRAME_DIAGNOSTICS_EVENT,{detail:enabled}));
 diff --git a/src/game/scenes/BootScene.ts b/src/game/scenes/BootScene.ts
-index 13d6da8..991d2b0 100644
+index 13d6da8..26d6ece 100644
 --- a/src/game/scenes/BootScene.ts
 +++ b/src/game/scenes/BootScene.ts
 @@ -2,7 +2,7 @@ import {PAINTED_MODEL_ATLASES} from '../presentation25d/PaintedMaterials';
@@ -843,6 +843,24 @@ index 13d6da8..991d2b0 100644
  import {heroBodySource,heroGrip} from '../../data/modularHero';
  import {heroFrameData} from '../systems/heroFrameData';
  import {isolateAtlasFrames} from '../systems/AtlasFrameIsolation';
+@@ -25,7 +25,7 @@ import {prepareScorchedArt} from '../systems/ScorchedArt';
+ import {VEHICLE_ART,MOTION_ART,prepareVehicleArt} from '../systems/VehicleArt';
+ import {DRAGON_BREATH_ART,prepareDragonBreathArt} from '../systems/DragonBreathArt';
+ import {DIRECTIONAL_ENEMY_ART,validDirectionalSourceSize} from '../../data/directionalEnemyArt';
+-import {prepareDirectionalEnemyArt} from '../systems/DirectionalEnemyArt';
++import {directionalEnemyArtBatches} from '../systems/DirectionalEnemyArt';
+ import {prepareNpcDirectionalIdleArt} from '../systems/NpcDirectionalIdleArt';
+ import {GUARD_MARCH_ART} from '../../data/guardMarchArt';
+ import {prepareGuardMarchArt} from '../systems/GuardMarchArt';
+@@ -47,7 +47,7 @@ import {FLAGSHIP_ART_PATH,preparePirateFlagshipArt} from '../systems/PirateFlags
+ import {PIRATE_PATH,PIRATE_SIDE_PATH,PIRATE_GAIT_PATH} from '../../data/pirateArt';
+ import {PIRATE_ATTACK_PHASES} from '../../data/pirateMotion';
+ import {SALT_KING_STATES,SALT_KING_SIDE_PATH,SALT_KING_GAIT_PATH,saltKingArtPath} from '../../data/saltKingArt';
+-import {REFINED_ENEMY_ART,REFINED_ENEMY_STATES,refinedEnemyPath,prepareRefinedEnemyArt} from '../systems/RefinedEnemyArt';
++import {REFINED_ENEMY_ART,REFINED_ENEMY_STATES,refinedEnemyPath,refinedEnemyArtBatches} from '../systems/RefinedEnemyArt';
+ import {VARKHUL_ATLAS_PAGES,isVarkhulTexture} from '../../data/varkhulArt';
+ import {prepareVarkhulArt} from '../systems/VarkhulArt';
+ import {ATTACK_WARNING_TEXTURE,registerAttackWarningFrames} from '../systems/attackWarning';
 @@ -56,7 +56,8 @@ import {SQUIRREL_PATH,SQUIRREL_SOURCE,prepareSquirrelArt} from '../systems/Squir
  import {BIRD_PATH,BIRD_SOURCE,prepareWoodlandBirdArt} from '../systems/WoodlandBirdArt';
  import {GULL_PATH,GULL_SOURCE,prepareCoastalGullArt} from '../systems/CoastalGullArt';
@@ -949,6 +967,121 @@ index 13d6da8..991d2b0 100644
        return;
      }
      this.registry.set('loadingStage','Preparing essential artwork');
+@@ -617,20 +651,34 @@ export class BootScene extends Phaser.Scene {
+     const loaded=await this.prepareRegisteredSheets();
+     if(!this.startupActive())return;
+ 
+-    this.registry.set('loadingStage','Preparing wildlife and enemy animations');
++    this.registry.set('loadingStage','Preparing wildlife');
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
+     prepareRabbitArt(this);
+     prepareSquirrelArt(this);
+     prepareWoodlandBirdArt(this);
+     prepareCoastalGullArt(this);
+-    prepareOrcRaiderCombatArt(this);
++    this.registry.set('loadingStage','Preparing raider combat');
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
+-    prepareRefinedEnemyArt(this);
++    prepareOrcRaiderCombatArt(this);
++    this.registry.set('loadingStage','Preparing troll animations');
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
+-    const directionalEnemyAnimations=[...prepareDirectionalEnemyArt(this),...prepareVarkhulArt(this)];
++    for(const state of refinedEnemyArtBatches(this)){
++      this.registry.set('loadingStage',`Prepared troll ${state} poses`);
++      await this.yieldArtworkFrame();
++      if(!this.startupActive())return;
++    }
++    const directionalEnemyAnimations:SpriteAnimation[]=[];
++    for(const {id,animations} of directionalEnemyArtBatches(this)){
++      directionalEnemyAnimations.push(...animations);
++      this.registry.set('loadingStage',`Prepared ${id} movement`);
++      await this.yieldArtworkFrame();
++      if(!this.startupActive())return;
++    }
++    directionalEnemyAnimations.push(...prepareVarkhulArt(this));
++    this.registry.set('loadingStage','Preparing bandit combat');
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
+     prepareBanditCombatArt(this);
+@@ -638,9 +686,13 @@ export class BootScene extends Phaser.Scene {
+     if(!this.startupActive())return;
+     this.registry.set('loadingStage','Preparing boss and companion artwork');
+     const saltKingAnimations=prepareSaltKingArt(this);
++    this.registry.set('loadingStage','Preparing pirate animations');
++    await this.yieldArtworkFrame();
++    if(!this.startupActive())return;
+     const pirateAnimations=preparePirateArt(this);
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
++    this.registry.set('loadingStage','Preparing crew and flagship artwork');
+     prepareBoatswainArt(this);
+     prepareGoblinArt(this);
+     preparePirateFlagshipArt(this);
+diff --git a/src/game/systems/DirectionalEnemyArt.ts b/src/game/systems/DirectionalEnemyArt.ts
+index 4965b0a..bc5c17e 100644
+--- a/src/game/systems/DirectionalEnemyArt.ts
++++ b/src/game/systems/DirectionalEnemyArt.ts
+@@ -7,10 +7,10 @@ import {createSpriteCropper,spriteSubjectCanvas} from './spriteArt';
+ import {fitAtlasPoses} from './atlasPoseFit';
+ /** Dedicated locomotion atlases keep combat UVs immutable. Size each family
+  * against the original neutral profile, allowing room for wings and weapons. */
+-export function prepareDirectionalEnemyArt(scene:Phaser.Scene):SpriteAnimation[]{
+- const animations:SpriteAnimation[]=[];
++export function* directionalEnemyArtBatches(scene:Phaser.Scene){
+  const drawPose=createSpriteCropper();
+  for(const art of DIRECTIONAL_ENEMY_ART.filter(a=>a.species!==6&&a.species!==5)){
++  const animations:SpriteAnimation[]=[];
+   const columns=art.sourceColumns??5,stride=art.framesPerDirection??5,frameCount=art.frameCount??20;
+   const sourceKey='directional-source:'+art.id,source=scene.textures.get(sourceKey).getSourceImage() as HTMLImageElement;
+   if(!source||!validDirectionalSourceSize(source.width,source.height,columns))
+@@ -18,6 +18,7 @@ export function prepareDirectionalEnemyArt(scene:Phaser.Scene):SpriteAnimation[]
+   const sourceCanvas=document.createElement('canvas');sourceCanvas.width=source.width;sourceCanvas.height=source.height;
+   const sourceCtx=sourceCanvas.getContext('2d',{willReadFrequently:true})!;sourceCtx.drawImage(source,0,0);
+   const pixels=sourceCtx.getImageData(0,0,source.width,source.height).data;
++  sourceCanvas.width=sourceCanvas.height=1;
+   const subjects=actorSpriteSubjects(pixels,source.width,source.height,columns,4,art.sourcePath),regions=subjects.map(s=>s.region);
+   const cells=Array.from({length:frameCount},(_,i)=>{
+    const x=Math.floor(i%columns*source.width/columns),y=Math.floor(Math.floor(i/columns)*source.height/4);
+@@ -92,6 +93,6 @@ export function prepareDirectionalEnemyArt(scene:Phaser.Scene):SpriteAnimation[]
+       ...(banditSide?{frameDurations:[70,130,130,70,130,130]}:{})});
+   });
+   texture.refresh();texture.setFilter(Phaser.Textures.FilterMode.NEAREST);scene.textures.remove(sourceKey);
++  yield {id:art.id,animations};
+  }
+- return animations;
+ }
+diff --git a/src/game/systems/RefinedEnemyArt.ts b/src/game/systems/RefinedEnemyArt.ts
+index a5fbf7b..03293b7 100644
+--- a/src/game/systems/RefinedEnemyArt.ts
++++ b/src/game/systems/RefinedEnemyArt.ts
+@@ -13,7 +13,7 @@ export const refinedEnemyPath=(id:string,state:string)=>`assets/enemies/refined/
+ 
+ /** Replace whole action poses at one species scale. Never stitch body parts or
+  * resize a live atlas: all cells/UVs are allocated once by the boot pipeline. */
+-export function prepareRefinedEnemyArt(scene:Phaser.Scene){
++export function* refinedEnemyArtBatches(scene:Phaser.Scene){
+  const drawPose=createSpriteCropper();
+  for(const art of REFINED_ENEMY_ART){
+   const neutral=enemyAnimation(art.species,'idle');
+@@ -23,6 +23,7 @@ export function prepareRefinedEnemyArt(scene:Phaser.Scene){
+    const canvas=document.createElement('canvas');canvas.width=source.width;canvas.height=source.height;
+    const context=canvas.getContext('2d',{willReadFrequently:true})!;context.drawImage(source,0,0);
+    const pixels=context.getImageData(0,0,source.width,source.height).data;
++   canvas.width=canvas.height=1;
+    const subjects=actorSpriteSubjects(pixels,source.width,source.height,3,2),regions=subjects.map(s=>s.region);
+    const clip=enemyAnimation(art.species,state),sheet=ART_BY_KEY[clip.texture as ArtTextureKey];
+    const texture=scene.textures.get(clip.texture) as Phaser.Textures.CanvasTexture,ctx=texture.getContext();
+@@ -49,6 +50,7 @@ export function prepareRefinedEnemyArt(scene:Phaser.Scene){
+      visibleBounds:{left,top,width:w*fit,height:h*fit}};
+    });
+    scene.textures.remove(key);
++   yield state;
+   }
+   const prepared=scene.textures.get(neutral.texture) as Phaser.Textures.CanvasTexture;
+   prepared.refresh();prepared.setFilter(Phaser.Textures.FilterMode.NEAREST);
 diff --git a/src/game/systems/spriteArt.ts b/src/game/systems/spriteArt.ts
 index 6a0855c..12a6224 100644
 --- a/src/game/systems/spriteArt.ts
