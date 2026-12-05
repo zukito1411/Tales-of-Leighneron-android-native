@@ -45,8 +45,9 @@ from xml.etree.ElementTree import parse
 root = parse(sys.argv[1]).getroot()
 if root.get("rotation") not in ("1", "3"):
     sys.exit("Expected the game in landscape")
-for node in root.iter("node"):
-    if node.get("package") == "com.mernondna.rpg25d" and node.get("enabled") == "true" and sys.argv[2] in (node.get("content-desc"), node.get("text")):
+nodes = sorted(root.iter("node"), key=lambda node: node.get("class", "").endswith("Button"), reverse=True)
+for node in nodes:
+    if node.get("package") == "com.mernondna.rpg25d" and node.get("enabled") == "true" and node.get("clickable") == "true" and sys.argv[2] in (node.get("content-desc"), node.get("text")):
         x0, y0, x1, y1 = map(int, re.findall(r"\d+", node.get("bounds")))
         if x1 > x0 and y1 > y0:
             print((x0+x1)//2, (y0+y1)//2)
@@ -83,6 +84,8 @@ wait_for_log() {
     fi
     if [ "${3:-}" = resume ] && ((SECONDS >= next_status && retries < 3)); then
       next_status=$((SECONDS + 35))
+      cached=$("${adb[@]}" shell "ls -1 '$cache' 2>/dev/null | wc -l")
+      printf 'Downloaded cache has %s files or partial archives so far.\n' "$cached"
       if point=$(find_button 'Resume download'); then
         read -r x y <<< "$point"
         "${adb[@]}" shell input tap "$x" "$y"
@@ -155,6 +158,11 @@ AVD
     start_game
     wait_for_log '[android] Waiting for game file download' 150
     tap_button 'Download game files'
+    sleep 2
+    if find_button 'Download game files' >/dev/null; then
+      echo 'Download did not become active after tapping the button' >&2
+      exit 1
+    fi
     wait_for_log '[android] Game menu mounted' 600 resume
     find_button 'Start New Game'
     python3 - "$apk" "$cache" "$lab" <<'PY'
