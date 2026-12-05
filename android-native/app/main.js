@@ -10,6 +10,7 @@ import { adaptNativeCss } from './native-css';
 import { installNativeAssetLoading } from './local-fetch';
 import { renderApp } from './renderer';
 import { AssetDownloadScreen, nativeDownloads, StartupSplash } from './native-downloads';
+import { installStartupStage, StartupReportScreen } from './startup-report';
 import baseStyles from '../../src/styles.css';
 import fantasyStyles from '../../src/fantasy-ui.css';
 import mapStyles from '../../src/map-layout-fix.css';
@@ -183,10 +184,16 @@ Application.run({
     try {
       installStorage();
       installNativeAssetLoading();
+      installStartupStage();
       Application.addCss(adaptNativeCss(startupStyles));
       androidRoot.backgroundColor = '#0b1412';
-      dispose = renderApp(StartupSplash, root, showStartupError);
-      void checkGameFiles();
+      dispose = renderApp(() => createElement(StartupReportScreen, {
+        openGame: () => {
+          dispose?.();
+          dispose = renderApp(StartupSplash, root, showStartupError);
+          void checkGameFiles();
+        },
+      }), root, showStartupError);
     } catch (error) { showStartupError(error); }
     return androidRoot;
   },

@@ -1,10 +1,8 @@
-name: Build Android APK and asset packs
+name: Build Leighneron startup diagnostic APK
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: [codex/startup-diagnostic]
 
 permissions:
   contents: read
@@ -70,23 +68,14 @@ jobs:
           curl --fail --location --retry 3 --silent --show-error \
             https://api.github.com/repos/zukito1411/tales-of-leighneron-2-5d/releases/tags/leighneron-assets-v1 \
             -o "$RUNNER_TEMP/hosted-assets.json"
-      - name: Upload separate asset packs
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tales-of-Leighneron-Android-Asset-Packs
-          path: |
-            game-source/android-native/asset-packs/*.zip
-            game-source/android-native/generated/native-assets.json
-          if-no-files-found: error
-          compression-level: 0
       - name: Assemble and verify the unsigned release APK
         id: release
         working-directory: game-source/android-native
         run: |
           set -euo pipefail
-          # Keep native upgrades above the original Android workflow's version codes.
-          version_code=$((1000000 + GITHUB_RUN_NUMBER))
-          version_name="$(node -p 'require("./package.json").version')"
+          # Replace the current public version without advancing the release version code.
+          version_code=1000024
+          version_name="0.2.0-diagnostic"
           bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease -PciUnsignedRelease \
             "-PappPath=$PWD/app" "-PappResourcesPath=$PWD/App_Resources" \
             "-PciVersionCode=$version_code" "-PciVersionName=$version_name" --no-daemon --console=plain
@@ -94,7 +83,7 @@ jobs:
           python3 scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
           printf 'version-code=%s\nversion-name=%s\n' "$version_code" "$version_name" >> "$GITHUB_OUTPUT"
       - name: Upload the unsigned APK for signing
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/codex/startup-diagnostic'
         uses: actions/upload-artifact@v4
         with:
           name: Android-Unsigned-Release
@@ -103,10 +92,10 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  publish:
-    name: Publish the signed Android APK
+  sign:
+    name: Package the signed diagnostic APK
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/codex/startup-diagnostic'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -129,12 +118,14 @@ jobs:
           name: Android-Unsigned-Release
           path: unsigned
       - name: Sign with the permanent Leighneron release key
-        id: sign
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash android-native/scripts/sign-release-apk.sh unsigned/app-release-unsigned.apk release-assets
-      - name: Publish the APK and SHA-256 checksum
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNER_SHA256: ${{ steps.sign.outputs.certificate }}
-        run: bash android-native/scripts/publish-android-release.sh release-assets
+      - name: Upload diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Leighneron-startup-diagnostic
+          path: release-assets/Tales-of-Leighneron-Native-Android.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
