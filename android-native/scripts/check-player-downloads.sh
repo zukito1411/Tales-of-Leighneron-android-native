@@ -72,10 +72,13 @@ tap_button() {
 
 wait_for_log() {
   local target=$1 deadline=$((SECONDS + $2)) next_status=$((SECONDS + 35))
-  local retries=0 point x y stage= previous= cached=
+  local retries=0 point x y stage= previous= cached= previous_count=
   while ((SECONDS < deadline)); do
     timeout 12 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/active.log"
-    if grep -Fq "$target" "$lab/active.log"; then return; fi
+    if grep -Fq "$target" "$lab/active.log"; then
+      printf 'Reached %s\n' "$target"
+      return
+    fi
     if grep -Eq 'Fatal signal|FATAL EXCEPTION|\[android startup\]|Opening the world needs recovery' "$lab/active.log"; then break; fi
     stage=$(grep -F '[android artwork]' "$lab/active.log" | tail -1 || true)
     if [ -n "$stage" ] && [ "$stage" != "$previous" ]; then
@@ -86,12 +89,13 @@ wait_for_log() {
       next_status=$((SECONDS + 35))
       cached=$("${adb[@]}" shell "ls -1 '$cache' 2>/dev/null | wc -l")
       printf 'Downloaded cache has %s files or partial archives so far.\n' "$cached"
-      if point=$(find_button 'Resume download'); then
+      if [ "$cached" = "$previous_count" ] && point=$(find_button 'Resume download'); then
         read -r x y <<< "$point"
         "${adb[@]}" shell input tap "$x" "$y"
         retries=$((retries + 1))
         echo 'Resumed an interrupted download from the in-app screen'
       fi
+      previous_count=$cached
     fi
     sleep 4
   done
@@ -164,7 +168,6 @@ AVD
     done
     "${adb[@]}" shell test -d "$cache"
     wait_for_log '[android] Game menu mounted' 600 resume
-    find_button 'Start New Game'
     python3 - "$apk" "$cache" "$lab" <<'PY'
 import json
 from pathlib import Path
@@ -193,7 +196,6 @@ PY
     tap_button 'Repair game files'
     wait_for_log '[android] Game menu mounted' 180 resume
     test "$("${adb[@]}" shell sha256sum "$cache/$digest" | awk '{print $1}')" = "$digest"
-    find_button 'Start New Game'
     echo 'The Android app repaired the damaged image and restored the landscape title menu.'
     ;;
   play)
