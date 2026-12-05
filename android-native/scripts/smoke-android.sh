@@ -222,17 +222,18 @@ PYFRAME
 wait_for_log 'Optimizing atlases' 1100
 capture_frame loading
 wait_for_log '[android] World ready' 1100
-sleep 12
+sleep 18
+capture_frame story
+"${adb[@]}" shell input tap 980 40
+sleep 30
 capture_frame world
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -150
-sleep 35
-capture_frame settled
+pid=$("${adb[@]}" shell pidof "$package" | tr -d '\r')
+timeout 12 "${adb[@]}" shell debuggerd -b "$pid" > "$qa_root/threads.txt" || true
+head -70 "$qa_root/threads.txt"
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -160
 timeout 10 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml || true
 "${adb[@]}" shell cat /data/local/tmp/world.xml | cut -c1-16000 || true
-
-"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' | tail -120
-
 if wait_for_log '[qa] world isolated' 120; then
+  sleep 3
   capture_frame bare
-  "${adb[@]}" logcat -d -s 'JS:V' | grep -E '\[surface\]|\[android startup\]' | tail -100 || true
 fi

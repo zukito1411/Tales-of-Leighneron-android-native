@@ -104,3 +104,6 @@
     height: calc(92vw * .5628);
   }
 }
+
+.game-loading, .startup-failure {position:absolute;}
+.hud-actions {height:auto;}

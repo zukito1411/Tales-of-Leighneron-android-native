@@ -28,6 +28,9 @@ globalThis.__qaViews=()=>{
  view.eachChild?.(child=>{visit(child,depth+1);return true});
  };
  visit(androidRoot,0);
+ const decor=androidRoot.nativeView.getRootView();
+ const children=(v,d)=>{if(d>8)return;console.log('[decor]', d,String(v.getClass().getSimpleName()),v.getWidth(),v.getHeight(),v.getVisibility(),v.getAlpha());for(let i=0;i<(v.getChildCount?.()??0);i++)children(v.getChildAt(i),d+1)};
+ children(decor,0);
 };
 globalThis.__qaExposeWorld=()=>{gameRoot.opacity=0;setTimeout(()=>gameRoot.opacity=1,20000);};
 """)
