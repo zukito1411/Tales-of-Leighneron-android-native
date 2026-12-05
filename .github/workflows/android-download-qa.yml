@@ -1,0 +1,34 @@
+name: Check player downloads in the published Android APK
+
+on:
+  push:
+    branches: [codex/android-startup-qa]
+
+permissions:
+  contents: read
+
+jobs:
+  android-downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Start an accelerated Android emulator
+        run: bash android-native/scripts/check-player-downloads.sh boot
+      - name: Install signed build 1000028
+        run: bash android-native/scripts/check-player-downloads.sh install
+      - name: Download and verify the public game files through the app
+        run: bash android-native/scripts/check-player-downloads.sh download
+      - name: Detect and repair a damaged cached image through the app
+        run: bash android-native/scripts/check-player-downloads.sh repair
+      - name: Open a new game offline using the downloaded files
+        run: bash android-native/scripts/check-player-downloads.sh play
+      - name: Stop the test emulator
+        if: always()
+        run: bash android-native/scripts/check-player-downloads.sh cleanup

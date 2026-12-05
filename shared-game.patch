@@ -154,10 +154,10 @@ index 3af8630..a0333a1 100644
              if(requested!=null&&requested.matches("bytes=\\d+-\\d*")){
 diff --git a/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
 new file mode 100644
-index 0000000..6e31e75
+index 0000000..3844869
 --- /dev/null
 +++ b/android/asset-packs/src/main/java/com/mernondna/rpg25d/AssetPackStore.java
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,251 @@
 +package com.mernondna.rpg25d;
 +
 +import android.system.Os;
@@ -169,6 +169,7 @@ index 0000000..6e31e75
 +import java.net.URL;
 +import java.security.MessageDigest;
 +import java.util.*;
++import java.util.concurrent.ConcurrentHashMap;
 +import java.util.zip.ZipEntry;
 +import java.util.zip.ZipInputStream;
 +
@@ -179,6 +180,7 @@ index 0000000..6e31e75
 +    private final JSONObject files;
 +    private final JSONArray packs;
 +    private final Map<String, Long> expected = new HashMap<>();
++    private final Set<String> damaged = ConcurrentHashMap.newKeySet();
 +
 +    public interface Progress {
 +        void update(long done, long total, String message);
@@ -231,7 +233,30 @@ index 0000000..6e31e75
 +    private boolean present(String hash) {
 +        File file = blob(hash);
 +        Long size = expected.get(hash);
-+        return size != null && file.isFile() && file.length() == size;
++        return size != null && !damaged.contains(hash) && file.isFile() && file.length() == size;
++    }
++
++    /** Check existing downloads once before the native app opens the game.
++     * A content-addressed filename and its length alone do not prove that
++     * a file left by a previous install still contains the verified bytes. */
++    public synchronized void verifyCachedFiles() throws Exception {
++        byte[] buffer = new byte[65536];
++        for (Map.Entry<String, Long> entry : expected.entrySet()) {
++            String hash = entry.getKey();
++            File file = blob(hash);
++            if (!file.isFile()) continue;
++            try {
++                if (file.length() == entry.getValue() && digest(file, buffer).equals(hash)) {
++                    damaged.remove(hash);
++                } else {
++                    damaged.add(hash);
++                }
++            } catch (InterruptedIOException interrupted) {
++                throw interrupted;
++            } catch (IOException unreadable) {
++                damaged.add(hash);
++            }
++        }
 +    }
 +
 +    private boolean needed(JSONObject pack) throws Exception {
@@ -248,7 +273,7 @@ index 0000000..6e31e75
 +            JSONObject pack = packs.getJSONObject(index);
 +            if (needed(pack)) bytes += pack.getLong("bytes");
 +        }
-+        return new JSONObject().put("bytes", bytes).put("ready", bytes == 0);
++        return new JSONObject().put("bytes", bytes).put("ready", bytes == 0).put("repair", !damaged.isEmpty());
 +    }
 +
 +    public boolean contains(String path) {
@@ -260,24 +285,33 @@ index 0000000..6e31e75
 +        return present(hash) ? blob(hash) : null;
 +    }
 +
-+    private static String digest(File file) throws Exception {
++    private static String digest(File file, byte[] buffer) throws Exception {
 +        MessageDigest digest = MessageDigest.getInstance("SHA-256");
 +        try (InputStream input = new FileInputStream(file)) {
-+            byte[] buffer = new byte[65536];
 +            for (int count; (count = input.read(buffer)) != -1;) {
 +                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
 +                digest.update(buffer, 0, count);
 +            }
 +        }
-+        StringBuilder result = new StringBuilder();
-+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 255));
-+        return result.toString();
++        return hex(digest.digest());
++    }
++
++    private static String hex(byte[] bytes) {
++        String digits = "0123456789abcdef";
++        char[] result = new char[bytes.length * 2];
++        for (int i = 0; i < bytes.length; i++) {
++            int value = bytes[i] & 255;
++            result[2 * i] = digits.charAt(value >>> 4);
++            result[2 * i + 1] = digits.charAt(value & 15);
++        }
++        return new String(result);
 +    }
 +
 +    public synchronized void install(Progress progress) throws Exception {
 +        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create game storage");
 +        long total = status().getLong("bytes");
 +        long done = 0;
++        byte[] buffer = new byte[65536];
 +        for (int index = 0; index < packs.length(); index++) {
 +            JSONObject pack = packs.getJSONObject(index);
 +            if (!needed(pack)) continue;
@@ -288,11 +322,11 @@ index 0000000..6e31e75
 +            long offset = part.isFile() ? part.length() : 0;
 +            if (offset < size) download(hash, part, offset, size, done, total, progress);
 +            progress.update(done + size, total, "Checking and unpacking game files");
-+            if (part.length() != size || !digest(part).equals(hash)) {
++            if (part.length() != size || !digest(part, buffer).equals(hash)) {
 +                part.delete();
 +                throw new IOException("Pack verification failed");
 +            }
-+            unpack(part, pack.getJSONArray("files"));
++            unpack(part, pack.getJSONArray("files"), buffer);
 +            part.delete();
 +            done += size;
 +            progress.update(done, total, "Game files ready");
@@ -340,11 +374,11 @@ index 0000000..6e31e75
 +        }
 +    }
 +
-+    private void unpack(File part, JSONArray entries) throws Exception {
++    private void unpack(File part, JSONArray entries, byte[] buffer) throws Exception {
 +        Set<String> allowed = new HashSet<>();
 +        for (int index = 0; index < entries.length(); index++) allowed.add(entries.getString(index));
++        MessageDigest digest = MessageDigest.getInstance("SHA-256");
 +        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(part))) {
-+            byte[] buffer = new byte[65536];
 +            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
 +                String hash = entry.getName();
 +                if (entry.isDirectory() || !allowed.remove(hash)) throw new IOException("Unexpected pack entry");
@@ -361,10 +395,12 @@ index 0000000..6e31e75
 +                            length += count;
 +                            if (length > size) throw new IOException("Asset exceeds expected size");
 +                            output.write(buffer, 0, count);
++                        digest.update(buffer, 0, count);
 +                        }
 +                    }
-+                    if (length != size || !digest(temporary).equals(hash)) throw new IOException("Asset verification failed");
++                    if (length != size || !hex(digest.digest()).equals(hash)) throw new IOException("Asset verification failed");
 +                    Os.rename(temporary.getAbsolutePath(), blob(hash).getAbsolutePath());
++                    damaged.remove(hash);
 +                } finally {
 +                    if (temporary.exists()) temporary.delete();
 +                }
