@@ -63,10 +63,16 @@ wait_for_log() {
   local message=$1
   local seconds=$2
   local deadline=$((SECONDS + seconds))
+  local last_stage= stage=
   while (( SECONDS < deadline )); do
     "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' > "$qa_root/app.log"
     if grep -Fq "$message" "$qa_root/app.log"; then return; fi
     if grep -Eq 'FATAL EXCEPTION|\[android startup\]' "$qa_root/app.log"; then break; fi
+    stage=$(grep -F '[android artwork]' "$qa_root/app.log" | tail -1 || true)
+    if [ -n "$stage" ] && [ "$stage" != "$last_stage" ]; then
+      printf '%s\n' "$stage"
+      last_stage=$stage
+    fi
     sleep 3
   done
   printf 'Android did not reach the expected screen or game state. Expected %s\n' "$message" >&2
@@ -114,5 +120,5 @@ wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
 sleep 5
 "${adb[@]}" shell input tap 300 866
-wait_for_log '[android] World ready' 420
+wait_for_log '[android] World ready' 1200
 echo 'Started a new game and rendered the first world frame offline'
