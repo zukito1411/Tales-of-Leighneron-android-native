@@ -849,7 +849,7 @@ index d220bea..8d4c826 100644
    catch{/* Private storage may be restricted. Current session still receives the event. */}
    window.dispatchEvent(new CustomEvent(FRAME_DIAGNOSTICS_EVENT,{detail:enabled}));
 diff --git a/src/game/scenes/BootScene.ts b/src/game/scenes/BootScene.ts
-index 13d6da8..26d6ece 100644
+index 13d6da8..1fd4b09 100644
 --- a/src/game/scenes/BootScene.ts
 +++ b/src/game/scenes/BootScene.ts
 @@ -2,7 +2,7 @@ import {PAINTED_MODEL_ATLASES} from '../presentation25d/PaintedMaterials';
@@ -909,23 +909,104 @@ index 13d6da8..26d6ece 100644
      this.load.on('loaderror', (file: Phaser.Loader.File) => {
        this.registry.set('loadingLastAsset',String(file.key)+' (load error)');
        if (file.type === 'audio') {
-@@ -235,6 +238,7 @@ export class BootScene extends Phaser.Scene {
-       this.load.image(`refined-source:${art.id}:${state}`,refinedEnemyPath(art.id,state));
-     for(const page of VARKHUL_ATLAS_PAGES)this.load.image('varkhul-source:'+page.texture,page.path);
- 
+@@ -205,45 +208,78 @@ export class BootScene extends Phaser.Scene {
+     // Gameplay SFX are decoded after WorldScene is ready. Missing sounds are
+     // already handled by combat's audio-cache guards; they cannot block boot.
+     this.load.image(ATTACK_WARNING_TEXTURE,'assets/ui/actions/attack_warning.png');
++
 +    if(nativeAndroid)return;
-     const files = new Set<string>();
-     for (const sheet of ART_SHEETS.filter(s => !s.streamed&&s.key !== 'walls'&&!isVarkhulTexture(s.key))) {
-       if (sheet.sources) {
-@@ -253,6 +257,27 @@ export class BootScene extends Phaser.Scene {
++    this.queueWildlifeArtwork();
++    this.queuePirateArtwork();
++    this.queueSaltKingArtwork();
++    this.queueCrewArtwork();
++    this.queueVehicleArtwork();
++    this.queueResidentArtwork();
++    this.queueEnemyArtwork();
++    this.queueVarkhulArtwork();
++    const files = new Set<string>();
++    for (const sheet of ART_SHEETS.filter(s => !s.streamed&&s.key !== 'walls'&&!isVarkhulTexture(s.key))) {
++      if (sheet.sources) {
++        for (const source of sheet.sources) files.add(source.path);
++      } else {
++        files.add(sheet.path);
++      }
++    }
++    for (const path of files) this.load.image(`source:${path}`, heroBodySource(path));
++  }
++
++  private queueWildlifeArtwork(){
+     this.load.image(RABBIT_SOURCE,RABBIT_PATH);
+     this.load.image(SQUIRREL_SOURCE,SQUIRREL_PATH);
+     this.load.image(BIRD_SOURCE,BIRD_PATH);
+     this.load.image(GULL_SOURCE,GULL_PATH);
++  }
++
++  private queuePirateArtwork(){
+     this.load.image('pirate-source',PIRATE_PATH);
+     this.load.image('pirate-side-source',PIRATE_SIDE_PATH);
+     this.load.image('pirate-gait-source',PIRATE_GAIT_PATH);
++  }
++
++  private queueCrewArtwork(){
+     for(const [kind,art] of Object.entries(BOATSWAIN_ART))this.load.image('boatswain-source:'+kind,art.path);
+     for(const [kind,art] of Object.entries(BOATSWAIN_GAIT_ART))this.load.image('boatswain-gait-source:'+kind,art.path);
+     for(const [kind,art] of Object.entries(GOBLIN_ART))this.load.image('goblin-source:'+kind,art.path);
++    this.load.image('flagship-source',FLAGSHIP_ART_PATH);
++  }
++
++  private queueSaltKingArtwork(){
+     this.load.image('salt-king-source:side',SALT_KING_SIDE_PATH);
+     this.load.image('salt-king-source:gait',SALT_KING_GAIT_PATH);
+-    this.load.image('flagship-source',FLAGSHIP_ART_PATH);
++    for(const state of ['walk',...SALT_KING_STATES] as const)this.load.image('salt-king-source:'+state,saltKingArtPath(state));
++  }
++
++  private queueVehicleArtwork(){
+     for(const [kind,art] of Object.entries(VEHICLE_ART))this.load.image('vehicle-source:'+kind,art.path);
+     for(const [key,path] of Object.entries(MOTION_ART))this.load.image('motion-source:'+key,path);
+     this.load.image('dragon-breath-source',DRAGON_BREATH_ART);
++  }
++
++  private queueResidentArtwork(){
+     for(const art of GUARD_MARCH_ART)this.load.image('guard-march-source:'+art.walk,art.path);
+     for(const art of NPC_WALK_ART)this.load.image('npc-walk-source:'+art.walk,npcWalkPath(art));
+     for(const art of NPC_COMBAT_ART.filter(a=>a.eager))for(const [i,source] of art.sources.entries())
+       this.load.image(`npc-combat-source:${art.id}:${i}`,source.path);
++  }
++
++  private queueEnemyArtwork(){
+     for (const art of DIRECTIONAL_ENEMY_ART.filter(a => a.species !== 6&&a.species!==5)) {
+       this.load.image('directional-source:' + art.id, art.sourcePath);
+     }
+     this.load.image('rindass-orc-raider:actions','assets/enemies/rindass_orc_raider/actions.png');
+-    for(const state of ['walk',...SALT_KING_STATES] as const)this.load.image('salt-king-source:'+state,saltKingArtPath(state));
+     for(const art of BANDIT_COMBAT_ART)this.load.image('bandit-combat-source:'+art.state,banditCombatPath(art.state));
+     for(const art of REFINED_ENEMY_ART)for(const state of REFINED_ENEMY_STATES)
+       this.load.image(`refined-source:${art.id}:${state}`,refinedEnemyPath(art.id,state));
+-    for(const page of VARKHUL_ATLAS_PAGES)this.load.image('varkhul-source:'+page.texture,page.path);
++  }
+ 
+-    const files = new Set<string>();
+-    for (const sheet of ART_SHEETS.filter(s => !s.streamed&&s.key !== 'walls'&&!isVarkhulTexture(s.key))) {
+-      if (sheet.sources) {
+-        for (const source of sheet.sources) files.add(source.path);
+-      } else {
+-        files.add(sheet.path);
+-      }
+-    }
+-    for (const path of files) this.load.image(`source:${path}`, heroBodySource(path));
++  private queueVarkhulArtwork(){
++    for(const page of VARKHUL_ATLAS_PAGES)this.load.image('varkhul-source:'+page.texture,page.path);
+   }
+ 
+   /** Shared production packer; focused art reviews may load only hero sheets. */
+@@ -253,6 +289,36 @@ export class BootScene extends Phaser.Scene {
      await new Promise<void>(resolve=>window.setTimeout(resolve,0));
    }
  
-+  private async loadRegisteredSheet(sheet:(typeof ART_SHEETS)[number]){
-+    const paths=new Set(sheet.sources?.length?sheet.sources.map(source=>source.path):[sheet.path]);
-+    const missing=[...paths].filter(path=>!this.textures.exists(`source:${path}`));
-+    if(!missing.length)return;
-+    for(const path of missing)this.load.image(`source:${path}`,heroBodySource(path));
++  /** Decode temporary source boards only for the next preparation stage. */
++  private async loadQueuedArtwork(){
++    if(!this.load.list.size)return this.startupActive();
 +    await new Promise<void>(resolve=>{
 +      const done=()=>{
 +        this.load.off(Phaser.Loader.Events.COMPLETE,done);
@@ -936,29 +1017,37 @@ index 13d6da8..26d6ece 100644
 +      this.game.events.once(GAME_DISPOSING,done);
 +      this.load.start();
 +    });
-+    if(!this.startupActive())return;
-+    for(const path of missing){
++    if(!this.startupActive())return false;
++    if(this.failures.length)throw new Error(`Could not load ${this.failures.join(', ')}`);
++    return true;
++  }
++
++  private async loadRegisteredSheet(sheet:(typeof ART_SHEETS)[number]){
++    const paths=new Set(sheet.sources?.length?sheet.sources.map(source=>source.path):[sheet.path]);
++    for(const path of paths){
++      if(!this.textures.exists(`source:${path}`))this.load.image(`source:${path}`,heroBodySource(path));
++    }
++    if(!await this.loadQueuedArtwork())return false;
++    for(const path of paths){
 +      if(!this.textures.exists(`source:${path}`))throw new Error(`Could not load ${path}`);
 +    }
++    return true;
 +  }
 +
    async prepareRegisteredSheets(sheets:typeof ART_SHEETS=ART_SHEETS.filter(s=>!s.streamed&&!isVarkhulTexture(s.key))){
      const pixels = new Map<string, { data: Uint8ClampedArray; width: number }>();
      const remainingSources=new Map<string,number>();
-@@ -270,6 +295,12 @@ export class BootScene extends Phaser.Scene {
+@@ -270,6 +336,9 @@ export class BootScene extends Phaser.Scene {
      for (const sheet of sheets.filter(s => s.key !== 'walls')) {
        if(!this.startupActive())return loaded;
        this.registry.set('loadingStage',`Preparing sprite sheets ${++sheetsPrepared}/${totalSheets}`);
 +      // Decode only the source boards needed by the next atlas. Each can be
 +      // released after its last use instead of retaining the whole set at boot.
-+      if(nativeAndroid){
-+        await this.loadRegisteredSheet(sheet);
-+        if(!this.startupActive())return loaded;
-+      }
++      if(nativeAndroid&&!await this.loadRegisteredSheet(sheet))return loaded;
        // Some multi-source sheets use a descriptive path that is not itself
        // queued as an image. The first registered frame source is the correct
        // reference for those sheets; never accept Phaser's missing placeholder.
-@@ -340,6 +371,7 @@ export class BootScene extends Phaser.Scene {
+@@ -340,6 +409,7 @@ export class BootScene extends Phaser.Scene {
              data: context.getImageData(0, 0, canvas.width, canvas.height).data,
              width: canvas.width
            });
@@ -966,7 +1055,7 @@ index 13d6da8..26d6ece 100644
            loaded.add(pixelPath);
          }
  
-@@ -581,11 +613,13 @@ export class BootScene extends Phaser.Scene {
+@@ -581,11 +651,13 @@ export class BootScene extends Phaser.Scene {
      if (this.failures.length) {
        const message = `Art could not load:\n${this.failures.join('\n')}\nCheck public/assets and the pack manifests, then reload.`;
        this.registry.set('assetError', message);
@@ -985,12 +1074,27 @@ index 13d6da8..26d6ece 100644
        return;
      }
      this.registry.set('loadingStage','Preparing essential artwork');
-@@ -617,20 +651,34 @@ export class BootScene extends Phaser.Scene {
+@@ -610,6 +682,10 @@ export class BootScene extends Phaser.Scene {
+       }
+     }finally{swordArt.return();}
+ 
++    if(nativeAndroid){
++      this.queueVehicleArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
+     prepareVehicleArt(this);
+     prepareDragonBreathArt(this);
+     await this.yieldArtworkFrame();
+@@ -617,35 +693,81 @@ export class BootScene extends Phaser.Scene {
      const loaded=await this.prepareRegisteredSheets();
      if(!this.startupActive())return;
  
 -    this.registry.set('loadingStage','Preparing wildlife and enemy animations');
 +    this.registry.set('loadingStage','Preparing wildlife');
++    if(nativeAndroid){
++      this.queueWildlifeArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
      prepareRabbitArt(this);
@@ -999,6 +1103,10 @@ index 13d6da8..26d6ece 100644
      prepareCoastalGullArt(this);
 -    prepareOrcRaiderCombatArt(this);
 +    this.registry.set('loadingStage','Preparing raider combat');
++    if(nativeAndroid){
++      this.queueEnemyArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
 -    prepareRefinedEnemyArt(this);
@@ -1019,25 +1127,50 @@ index 13d6da8..26d6ece 100644
 +      await this.yieldArtworkFrame();
 +      if(!this.startupActive())return;
 +    }
++    if(nativeAndroid){
++      this.queueVarkhulArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
 +    directionalEnemyAnimations.push(...prepareVarkhulArt(this));
 +    this.registry.set('loadingStage','Preparing bandit combat');
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
      prepareBanditCombatArt(this);
-@@ -638,9 +686,13 @@ export class BootScene extends Phaser.Scene {
+     await this.yieldArtworkFrame();
      if(!this.startupActive())return;
      this.registry.set('loadingStage','Preparing boss and companion artwork');
++    if(nativeAndroid){
++      this.queueSaltKingArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
      const saltKingAnimations=prepareSaltKingArt(this);
 +    this.registry.set('loadingStage','Preparing pirate animations');
++    if(nativeAndroid){
++      this.queuePirateArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
 +    await this.yieldArtworkFrame();
 +    if(!this.startupActive())return;
      const pirateAnimations=preparePirateArt(this);
      await this.yieldArtworkFrame();
      if(!this.startupActive())return;
 +    this.registry.set('loadingStage','Preparing crew and flagship artwork');
++    if(nativeAndroid){
++      this.queueCrewArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
      prepareBoatswainArt(this);
      prepareGoblinArt(this);
      preparePirateFlagshipArt(this);
+     await this.yieldArtworkFrame();
+     if(!this.startupActive())return;
++    if(nativeAndroid){
++      this.queueResidentArtwork();
++      if(!await this.loadQueuedArtwork())return;
++    }
+     const directionalNpcIdles=prepareNpcDirectionalIdleArt(this);
+     const npcWalkAnimations:SpriteAnimation[]=[];
+     for(const clips of npcWalkArtBatches(this)){
 diff --git a/src/game/scenes/WorldScene.ts b/src/game/scenes/WorldScene.ts
 index 90d24b3..9431e6e 100644
 --- a/src/game/scenes/WorldScene.ts
@@ -1175,3 +1308,25 @@ index 6a0855c..12a6224 100644
    context.drawImage(source,sx,sy,sw,sh,pad,pad,sw,sh);
    target.drawImage(canvas,pad,pad,sw,sh,x,y,width,height);
   };
+diff --git a/src/game/systems/AtlasFrameIsolation.ts b/src/game/systems/AtlasFrameIsolation.ts
+index aa9bb81..78002a9 100644
+--- a/src/game/systems/AtlasFrameIsolation.ts
++++ b/src/game/systems/AtlasFrameIsolation.ts
+@@ -1,5 +1,8 @@
+ import Phaser from 'phaser';
+ 
++declare const __LEIGHNERON_NATIVE_ANDROID__: boolean | undefined;
++const nativeAndroid=typeof __LEIGHNERON_NATIVE_ANDROID__!=='undefined'&&__LEIGHNERON_NATIVE_ANDROID__;
++
+ const isolated=new WeakSet<Phaser.Textures.CanvasTexture>();
+ 
+ /** Add transparent GPU sampling space OUTSIDE each frame. Frame dimensions,
+@@ -22,5 +25,7 @@ export function isolateAtlasFrames(texture:Phaser.Textures.CanvasTexture){
+     ctx.drawImage(source,x,y,w,h,left,top,w,h);
+     frame.setSize(w,h,left,top);
+   });
+-  texture.update();isolated.add(texture);source.width=source.height=1;
++  // The native renderer uploads the canvas, with no CPU snapshot of its pixels.
++  if(nativeAndroid)texture.refresh();else texture.update();
++  isolated.add(texture);source.width=source.height=1;
+ }

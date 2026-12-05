@@ -78,13 +78,16 @@ module.exports = (env) => {
   webpack.init({ ...env, production: true });
   webpack.chainWebpack((config) => {
     const manifests = createAssetManifestModules();
+    const phaser = join(repoRoot, 'node_modules/phaser/dist/phaser.js');
     const aliases = {
-      'phaser$': join(repoRoot, 'node_modules/phaser/dist/phaser.js'),
+      'phaser$': phaser,
       'react': join(__dirname, 'node_modules/react'),
       'react-dom$': join(__dirname, 'app/portal.js'),
       '@capacitor/core$': join(__dirname, 'app/android-bridge.js'),
     };
     for (const [id, path] of Object.entries(aliases)) config.resolve.alias.set(id, path);
+    config.module.rule('phaser-canvas-texture').test((file) => file === phaser)
+      .use('lazy-pixel-copy').loader(join(__dirname, 'scripts/phaser-canvas-texture.cjs'));
     config.resolve.extensions.prepend('.tsx');
     config.devtool(false);
     config.optimization.minimize(false).nodeEnv(false);
