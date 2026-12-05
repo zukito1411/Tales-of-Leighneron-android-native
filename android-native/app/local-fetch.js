@@ -26,6 +26,50 @@ export function packagedAssetPath(source) {
   return (downloadableFiles.has(logical) ? downloadedRoot : root) + logical;
 }
 
+function installBlobImageLoading(prototype) {
+  const load = prototype._load;
+  const pending = new WeakMap();
+  prototype._load = function () {
+    const source = this.src;
+    pending.delete(this);
+    if (typeof source !== 'string' || !source.startsWith('blob:nativescript/')) return load.call(this);
+
+    this.complete = false;
+    this._loading = true;
+    const asset = new ImageAsset();
+    pending.set(this, asset);
+    const finish = (loaded) => {
+      if (pending.get(this) !== asset) return;
+      pending.delete(this);
+      if (loaded) {
+        this._asset = asset;
+        this.width = asset.width;
+        this.height = asset.height;
+      }
+      this._settle(loaded);
+    };
+    const decode = (synchronous) => {
+      const entry = URL.InternalAccessor.getData(source);
+      if (!entry?.blob) return false;
+      const bytes = Blob.InternalAccessor.getBuffer(entry.blob);
+      // PNG and WebP must go straight to the image decoder. Attempting UTF-8
+      // decoding of their bytes on the canvas worker can kill the process.
+      if (/^image\/svg\+xml(?:;|$)/i.test(entry.blob.type || entry.type || '')) {
+        const xml = new TextDecoder().decode(bytes);
+        return synchronous ? asset.loadSvgSync(xml) : asset.loadSvg(xml);
+      }
+      return synchronous ? asset.loadFromEncodedBytesSync(bytes) : asset.loadFromEncodedBytes(bytes);
+    };
+    if (this.decoding === 'sync') {
+      let loaded = false;
+      try { loaded = decode(true); } catch { /* Report through the image load event. */ }
+      finish(loaded);
+    } else {
+      void Promise.resolve().then(() => decode(false)).then(finish, () => finish(false));
+    }
+  };
+}
+
 export function installNativeAssetLoading() {
   const fromFile = ImageAsset.prototype.fromFile;
   ImageAsset.prototype.fromFile = function (path) {
@@ -44,6 +88,7 @@ export function installNativeAssetLoading() {
     });
   };
   const prototype = HTMLImageElement.prototype;
+  installBlobImageLoading(prototype);
   const imageComplete = Object.getOwnPropertyDescriptor(prototype, 'complete');
   Object.defineProperty(prototype, 'complete', {
     ...imageComplete,

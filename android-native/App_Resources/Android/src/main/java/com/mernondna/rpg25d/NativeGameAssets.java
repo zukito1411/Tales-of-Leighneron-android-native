@@ -3,7 +3,6 @@ package com.mernondna.rpg25d;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.MediaMetadataRetriever;
 import android.os.Handler;
 import android.os.Looper;
 import android.system.Os;
@@ -30,12 +29,8 @@ public final class NativeGameAssets {
         void complete(Bitmap bitmap);
     }
 
-    public interface AudioListener {
-        void complete(long durationMs);
-    }
-
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final ExecutorService mediaWorkers = Executors.newFixedThreadPool(2);
+    private static final ExecutorService imageWorkers = Executors.newFixedThreadPool(2);
     private final File cacheDirectory;
     private final File manifestFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -57,7 +52,7 @@ public final class NativeGameAssets {
     }
 
     public static void decodeImage(String path, ImageListener listener) {
-        mediaWorkers.execute(() -> {
+        imageWorkers.execute(() -> {
             Bitmap bitmap;
             try {
                 BitmapFactory.Options options = new BitmapFactory.Options();
@@ -75,23 +70,6 @@ public final class NativeGameAssets {
                     if (decoded != null) decoded.recycle();
                 }
             });
-        });
-    }
-
-    public static void readAudioDuration(String path, AudioListener listener) {
-        mediaWorkers.execute(() -> {
-            long duration = 0;
-            MediaMetadataRetriever media = new MediaMetadataRetriever();
-            try {
-                media.setDataSource(path);
-                duration = Long.parseLong(media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-            } catch (RuntimeException ignored) {
-                // The caller can skip an unreadable optional sound.
-            } finally {
-                try { media.release(); } catch (IOException | RuntimeException ignored) { }
-            }
-            long durationMs = duration;
-            main.post(() -> listener.complete(durationMs));
         });
     }
 
