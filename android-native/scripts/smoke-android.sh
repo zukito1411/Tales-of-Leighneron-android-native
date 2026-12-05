@@ -40,7 +40,7 @@ trap cleanup EXIT
 # Exercise the real HUD commit independently of the long world preload.
 # This modified APK only runs on this disposable emulator.
 mkdir -p "$qa_root/source"
-(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/src_App_tsx.mjs assets/app/bundle.mjs)
+(cd "$qa_root/source" && unzip -q "$unsigned" assets/app/src_App_tsx.mjs assets/app/bundle.mjs assets/app/vendor.mjs)
 python3 - "$qa_root/source/assets/app/src_App_tsx.mjs" <<'ISOLATE'
 from pathlib import Path
 import sys
@@ -55,15 +55,14 @@ s=s.replace(start, start + """
 p.write_text(s)
 p=p.with_name('bundle.mjs')
 s=p.read_text()
-for marker, line in [
-("function createNode(tag, props = {}) {", "console.log('[qa create]',tag,props.className);"),
-("function update(node, previous, next) {", "console.log('[qa props]',node.localName,next.className);"),
-("function append(parent, child) {", "console.log('[qa append]',parent.localName,parent.className,child.localName,child.className);"),
-("function renderSvg(svg) {", "console.log('[qa svg]',svg.getAttribute('viewBox'));"),
-("  resetAfterCommit() {", "console.log('[qa commit]');"),
-]:
-    assert s.count(marker)==1,(marker,s.count(marker))
-    s=s.replace(marker,marker+line)
+s=s.replace('height: fit-content;', 'height: auto;').replace('width:max-content','width:auto').replace('width: max-content','width: auto')
+p.write_text(s)
+p=p.with_name('vendor.mjs')
+s=p.read_text()
+marker='view.syncStyleParts(this._d0, this._d1, this._d2, this._d3);'
+assert s.count(marker)==1
+s=s.replace(marker,"""console.log('[qa style]', String(view.getClass().getSimpleName()), this.width, this.height, this.insetLeft, this.insetTop, this.marginLeft);
+                """ + marker)
 p.write_text(s)
 ISOLATE
 cp "$unsigned" "$qa_root/isolation.apk"
