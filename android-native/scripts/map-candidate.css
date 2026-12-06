@@ -181,27 +181,6 @@
   color: #f7e5c3 !important;
 }
 
-.map-panel .map-marker {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
-.map-panel .map-marker i {
-  display: block;
-  flex: none;
-  width: 11px !important;
-  height: 11px !important;
-  min-width: 0 !important;
-  min-height: 0 !important;
-  max-width: 15px;
-  max-height: 15px;
-}
-
 .map-header-actions button:first-child {
   min-width: 110px;
 }
