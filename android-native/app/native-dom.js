@@ -220,6 +220,39 @@ registerView('select', NativeSelect, false);
 registerDOMElement('option', class Option extends scope.Element {});
 registerView('progress', Div, true);
 
+// Draw a fixed-size pin inside the original 44px touch target. Mason stretches
+// an empty inline child to its button width, even with a definite CSS width.
+function configureMapPin(node, className) {
+  const initialize = node.initNativeView;
+  node.initNativeView = function () {
+    initialize.call(this);
+    const classes = new Set(className.split(/\s+/));
+    const density = Screen.mainScreen.scale;
+    const size = Math.round((classes.has('current') ? 15 : 11) * density);
+    const pin = new android.graphics.drawable.GradientDrawable();
+    pin.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+    pin.setColor(android.graphics.Color.parseColor(classes.has('locked') ? '#a3a097'
+      : classes.has('current') ? '#fff0ae' : '#dfb775'));
+    pin.setStroke(Math.round(2 * density), android.graphics.Color.parseColor('#272019'));
+    const layers = Array.create(android.graphics.drawable.Drawable, classes.has('attuned') ? 2 : 1);
+    if (layers.length === 2) {
+      const ring = new android.graphics.drawable.GradientDrawable();
+      ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+      ring.setColor(android.graphics.Color.TRANSPARENT);
+      ring.setStroke(Math.round(2 * density), android.graphics.Color.parseColor('#65b9a0'));
+      layers[0] = ring;
+    }
+    layers[layers.length - 1] = pin;
+    const foreground = new android.graphics.drawable.LayerDrawable(layers);
+    for (let index = 0; index < layers.length; index++) {
+      const diameter = size + (index < layers.length - 1 ? Math.round(4 * density) : 0);
+      foreground.setLayerSize(index, diameter, diameter);
+      foreground.setLayerGravity(index, android.view.Gravity.CENTER);
+    }
+    this.nativeViewProtected.setForeground(foreground);
+  };
+}
+
 const createVisualElement = visualDocument.createElement.bind(visualDocument);
 export function createNode(tag, props = {}) {
   // Mason's label and span types combine their children into inline text.
@@ -232,7 +265,7 @@ export function createNode(tag, props = {}) {
     && props.children.some(child => child?.type === 'strong')
     && props.children.some(child => child?.type === 'small');
   const boxedLabel = tag === 'span' && props.className === 'destination-state';
-  const decoration = tag === 'i' && props.children == null && props['aria-hidden'] === true && !props.className;
+  const decoration = tag === 'i' && props.children == null && String(props['aria-hidden']) === 'true' && !props.className;
   const layoutBox = qualityLayout || cinematicTitle || stackedCopy || boxedLabel || decoration;
   const node = installNodeAccessors(createVisualElement(layoutBox ? 'div' : tag));
   if (stackedCopy || boxedLabel || decoration) {
@@ -240,6 +273,10 @@ export function createNode(tag, props = {}) {
   }
   if (cinematicTitle) node.className = 'native-cinematic-title';
   if (stackedCopy) node.setAttribute('class', 'native-stacked-copy');
+  if (decoration) node.style.display = 'none';
+  if (tag === 'button' && /(?:^|\s)(?:map-marker|regional-settlement)(?:\s|$)/.test(props.className ?? '')) {
+    configureMapPin(node, props.className);
+  }
   if (tag === 'svg') {
     node.gpu = false;
     node.threaded = false;
