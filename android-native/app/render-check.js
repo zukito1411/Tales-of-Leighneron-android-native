@@ -1,5 +1,7 @@
-import { createElement, useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { prepareNativeWebGL } from './native-webgl';
+import { nativeDownloads } from './native-downloads';
+import App from '../../src/App';
 import { HUD } from '../../src/components/HUD';
 import { MapPanel } from '../../src/components/MapPanel';
 import { InventoryPanel } from '../../src/components/InventoryPanel';
@@ -72,21 +74,86 @@ async function check(parent) {
   report.copyStorage = upload(gl, copy, true);
   report.putFull = upload(gl, source, false);
   report.putStorage = upload(gl, source, true);
-  console.info('[render-check]', JSON.stringify(report));
+  for (const key of ['copyFull', 'copyStorage', 'putFull', 'putStorage']) {
+    const expected = key.startsWith('copy') ? report.copy : report.put;
+    const actual = report[key];
+    if (actual.error || actual.status !== gl.FRAMEBUFFER_COMPLETE || !actual.pixels.every((v, i) => v === expected[i])) {
+      throw new Error(key + ' pixels differ: ' + JSON.stringify(actual));
+    }
+    console.info('[render-check]', key, 'preserved color and alpha');
+  }
+  copy.width = 4;
+  if (samples(copy).some(v => v !== 0)) throw new Error('Canvas resize did not clear the bitmap');
+  console.info('[render-check] canvas resize cleared the bitmap');
   gl.clearColor(.12, .24, .35, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
   console.info('[render-check] finished');
+  return surface;
 }
 
 export default function RenderCheck() {
   const ref = useRef(null);
+  const [play, setPlay] = useState(false);
   useEffect(() => {
-    void check(ref.current).catch(error => console.error('[render-check] failed', error.stack ?? error));
-  }, []);
+    if (play) return;
+    let surface;
+    let disposed = false;
+    void check(ref.current).then(result => {
+      if (disposed) result.canvas.remove();
+      else surface = result;
+    }).catch(error => console.error('[render-check] failed', error.stack ?? error));
+    return () => { disposed = true; surface?.canvas.remove(); };
+  }, [play]);
+  useEffect(() => {
+    if (!play) return;
+    let reported = false;
+    const timer = setInterval(() => {
+      const game = window.__mernondnaGame;
+      if (reported || game?.registry.get('worldReady') !== true) return;
+      reported = true;
+      const world = game.scene.getScene('world');
+      const player = world.player;
+      const frame = player.frame;
+      const image = frame.source.image;
+      const pixels = image.getContext('2d').getImageData(frame.cutX, frame.cutY, frame.cutWidth, frame.cutHeight).data;
+      let opaque = 0;
+      let colored = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 32) {
+          opaque++;
+          if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 30) colored++;
+        }
+      }
+      console.info('[world-check]', JSON.stringify({
+        player:{visible:player.visible,texture:player.texture.key,opaque,colored},
+        npcs:world.npcs.length,visibleNpcs:world.npcs.filter(npc => npc.visible).length,
+        chunks:world.chunkManager.active.size,
+      }));
+      const start = performance.now();
+      let frames = 0;
+      const measure = () => {
+        frames++;
+        if (performance.now() - start >= 4000) {
+          game.events.off('postrender', measure);
+          console.info('[world-check] frame rate', Math.round(frames * 1000 / (performance.now() - start)));
+        }
+      };
+      game.events.on('postrender', measure);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [play]);
+  if (play) return createElement(App);
   return createElement('main', {className:'game-shell'},
     createElement('div', {ref, className:'game-canvas'}),
     createElement(HUD), createElement(MapPanel),
     createElement(InventoryPanel), createElement(CharacterPanel),
     createElement(QuestJournal), createElement(LoreJournal),
+    createElement('button', {type:'button', style:{position:'absolute',left:'42%',bottom:'12px',width:'110px',height:'44px'},
+      onClick:() => {
+        void nativeDownloads().status().then(status => {
+          if (!status.ready) throw new Error('The QA game cache is not ready');
+          setPlay(true);
+        }).catch(error => console.error('[render-check] failed', error));
+      }}, 'Open Game'),
   );
 }

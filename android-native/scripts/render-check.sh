@@ -4,6 +4,14 @@ lab="$RUNNER_TEMP/render-evidence"
 mkdir -p "$lab"
 sdk="$ANDROID_HOME"
 adb=("$sdk/platform-tools/adb" -s emulator-5558)
+package=com.mernondna.rpg25d
+capture() {
+  "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/app.log" || true
+  "${adb[@]}" logcat -b crash -d >"$lab/crash.log" || true
+  cat "$lab/app.log" | tail -70
+  "${adb[@]}" exec-out screencap -p >"$lab/failure.png" || true
+}
+trap capture ERR
 export ANDROID_AVD_HOME="$RUNNER_TEMP/render-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
@@ -25,6 +33,8 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
+"${adb[@]}" root
+timeout 40 "${adb[@]}" wait-for-device
 "${adb[@]}" shell settings put secure immersive_mode_confirmations confirmed
 "${adb[@]}" shell wm dismiss-keyguard
 "${adb[@]}" install --no-incremental signed/Tales-of-Leighneron-Native-Android.apk
@@ -41,3 +51,79 @@ cat "$lab/app.log" | tail -35
 timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/render.xml >/dev/null || true
 "${adb[@]}" exec-out cat /data/local/tmp/render.xml >"$lab/hud.xml" || true
 grep -Fq '[render-check] finished' "$lab/app.log"
+
+tap() {
+  local label=$1 point x y
+  for _ in $(seq 1 8); do
+    if timeout 12 "${adb[@]}" shell uiautomator dump /data/local/tmp/render.xml >/dev/null &&
+       "${adb[@]}" exec-out cat /data/local/tmp/render.xml >"$lab/active.xml" &&
+       point=$(python3 - "$lab/active.xml" "$label" <<'PY'
+import re, sys
+from xml.etree.ElementTree import parse
+for node in parse(sys.argv[1]).iter("node"):
+    if node.get("enabled")=="true" and node.get("class","").endswith("Button") and sys.argv[2] in (node.get("text"),node.get("content-desc")):
+        x0,y0,x1,y1=map(int,re.findall(r"\d+",node.get("bounds")))
+        if x1>x0 and y1>y0:
+            print((x0+x1)//2,(y0+y1)//2)
+            sys.exit(0)
+sys.exit(1)
+PY
+    ); then
+      read -r x y <<<"$point"
+      "${adb[@]}" shell input tap "$x" "$y"
+      return
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+cache="/data/user/0/$package/no_backup/game-assets-v1"
+owner=$("${adb[@]}" shell stat -c '%u:%g' "/data/user/0/$package")
+label=$("${adb[@]}" shell ls -Zd "/data/user/0/$package" | awk '{print $1}')
+"${adb[@]}" shell mkdir -p "$cache"
+python3 - <<'PY' | "${adb[@]}" shell -T "tar -C $cache -xf -"
+import json, sys, tarfile
+from pathlib import Path
+from zipfile import ZipFile
+with ZipFile('signed/Tales-of-Leighneron-Native-Android.apk') as apk:
+    manifest=json.loads(apk.read('assets/app/native-assets.json'))
+written=set()
+with tarfile.open(fileobj=sys.stdout.buffer,mode='w|') as archive:
+    for path,entry in manifest['files'].items():
+        digest=entry['hash']
+        if digest in written:
+            continue
+        source=Path('game-source/public')/path
+        with source.open('rb') as data:
+            archive.addfile(archive.gettarinfo(source,arcname=digest),data)
+        written.add(digest)
+PY
+"${adb[@]}" shell chown -R "$owner" "$cache"
+"${adb[@]}" shell chcon -R "$label" "$cache"
+"${adb[@]}" shell cmd connectivity airplane-mode enable
+"${adb[@]}" shell svc wifi disable
+tap 'Open Game'
+sleep 5
+tap 'Start New Game'
+deadline=$((SECONDS + 850))
+previous=
+while ((SECONDS < deadline)); do
+  "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/game.log"
+  if grep -Fq '[android] World ready' "$lab/game.log"; then break; fi
+  if grep -Eq 'Fatal signal|FATAL EXCEPTION|Opening the world needs recovery|\[android startup\]' "$lab/game.log"; then cat "$lab/game.log" | tail -80; exit 1; fi
+  stage=$(grep -F '[android artwork]' "$lab/game.log" | tail -1 || true)
+  if [ -n "$stage" ] && [ "$stage" != "$previous" ]; then printf '%s\n' "$stage"; previous=$stage; fi
+  sleep 3
+done
+grep -Fq '[android] World ready' "$lab/game.log"
+sleep 12
+"${adb[@]}" exec-out screencap -p >"$lab/world.png"
+timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml >/dev/null || true
+"${adb[@]}" exec-out cat /data/local/tmp/world.xml >"$lab/world.xml" || true
+tap 'World Map'
+sleep 3
+"${adb[@]}" exec-out screencap -p >"$lab/map.png"
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/game.log"
+grep -F '[world-check]' "$lab/game.log" || true
+echo 'Captured the rendered world, original map panel and native HUD.'

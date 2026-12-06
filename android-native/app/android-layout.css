@@ -84,6 +84,38 @@
   transform: none;
 }
 
+.hud-action-dock {
+  width: 64%;
+  max-width: 380px;
+}
+
+.hud-action-dock.is-collapsed {
+  width: 44px;
+}
+
+.hud-action-dock .hud-actions {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.hud-action-dock .hud-actions button {
+  flex: 1;
+  min-width: 0 !important;
+  min-height: 44px !important;
+}
+
+.hud-action-dock .hud-dock-toggle {
+  border-width: 1px;
+  border-color: #a68050;
+  border-radius: 6px;
+  background-color: #43301f;
+}
+
+.minimap-card canvas {
+  aspect-ratio: 1;
+}
+
 .fpp-reticle[data-state="ready"] .fpp-reticle-dot {
   background-color: #c1edb0;
 }

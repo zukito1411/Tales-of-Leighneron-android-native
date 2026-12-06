@@ -58,6 +58,14 @@ jobs:
         run: |
           npm ci
           npm ci --prefix android-native
+          python3 - <<'PYGAME'
+          from pathlib import Path
+          target=Path('src/components/GameCanvas.tsx')
+          source=target.read_text()
+          marker="if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;"
+          assert marker in source
+          target.write_text(source.replace(marker,"window.__mernondnaGame=game;"))
+          PYGAME
           npm run test:types
           npm exec --no -- tsc -p tsconfig.node.json --noEmit
           npm run build:apk --prefix android-native
@@ -146,7 +154,9 @@ jobs:
         with:
           name: Leighneron-render-check
           path: signed
-      - name: Inspect texture uploads on Android
+      - name: Prepare matching source files
+        run: node prepare-native-source.mjs
+      - name: Inspect texture uploads and gameplay on Android
         run: bash android-native/scripts/render-check.sh
       - uses: actions/upload-artifact@v4
         if: always()

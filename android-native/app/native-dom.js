@@ -1,5 +1,5 @@
 import { Application, CSSType, Dialogs, GridLayout, Screen, knownFolders, unsetValue } from '@nativescript/core';
-import { Canvas, ImageData, OffscreenCanvas } from '@nativescript/canvas';
+import { Canvas, CanvasRenderingContext2D, ImageData, OffscreenCanvas } from '@nativescript/canvas';
 import { Svg } from '@nativescript/canvas-svg';
 import {
   aliasTagName, document as visualDocument, makeTweakable, makeView, registerDOMElement, scope,
@@ -20,6 +20,19 @@ const viewportEvents = new Set();
 class RasterCanvas extends OffscreenCanvas {
   _htmlCanvas = true;
   tagName = 'CANVAS';
+
+  _surface2D(_surface, _type, options = {}) {
+    // OffscreenCanvas normally creates another EGL context. Atlas cropping,
+    // pixel edits and terrain painting need one stable CPU bitmap instead.
+    const alpha = options.alpha !== false;
+    const native = globalThis.CanvasModule.CanvasRenderingContext2D.withCpu(
+      this.width, this.height, 1, alpha, -16777216, 160, 0,
+    );
+    const context = new CanvasRenderingContext2D(null, { ...options, alpha, willReadFrequently: true }, native);
+    context._canvas = this;
+    context.__threaded = false;
+    return context;
+  }
 
   getContext(type, options) {
     return super.getContext(type === 'experimental-webgl' ? 'webgl' : type, { ...options, threaded: false });

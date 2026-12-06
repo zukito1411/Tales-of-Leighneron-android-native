@@ -1575,7 +1575,7 @@ index aa9bb81..78002a9 100644
 +  isolated.add(texture);source.width=source.height=1;
  }
 diff --git a/src/game/presentation25d/ThreePresentation.ts b/src/game/presentation25d/ThreePresentation.ts
-index 6975eb9..a9599fe 100644
+index 6975eb9..6efa0d7 100644
 --- a/src/game/presentation25d/ThreePresentation.ts
 +++ b/src/game/presentation25d/ThreePresentation.ts
 @@ -102,6 +102,14 @@ function sceneWhiteSource(scene:Phaser.Scene){return scene.textures.getFrame('__
@@ -1626,17 +1626,24 @@ index 6975eb9..a9599fe 100644
      bindResourcePreparation(game,{
        request:source=>{this.textures.request(source,this.frame);},warm:source=>this.textures.prefetch(source,this.frame),ready:source=>this.textures.ready(source),
        objectReady:object=>this.modelGeometry.prepare(object.getData(PRESENTATION_HINT) as PresentationHint|undefined,frameWork(this.game)),
-@@ -303,7 +311,8 @@ export class ThreePresentation {
+@@ -298,12 +306,14 @@ export class ThreePresentation {
+     this.textures.beginFrame(cpuStart);
+     if('renderToTexture' in camera&&camera.renderToTexture){this.originalRender.call(this.native,scene,children,camera);return;}
+     this.frame++;
+-    startInstanceUploadMetrics(this.frameDiagnostics);
+     const work=frameWork(this.game);
++    const starting=nativeAndroid&&this.game.registry.get('worldReady')!==true;
++    this.textures.prepare(this.renderer,work,starting);
++    if(starting&&scene.scene.key==='boot')return;
++    startInstanceUploadMetrics(this.frameDiagnostics);
      this.gpuTimer.poll();
      const adaptive=getGraphicEffects().adaptiveResolution;
      const sampleGpu=(this.frameDiagnostics||adaptive)&&this.frame%(this.frameDiagnostics?4:12)===0;
 -    this.textures.prepare(this.renderer,work);
-+    const starting=nativeAndroid&&this.game.registry.get('worldReady')!==true;
-+    this.textures.prepare(this.renderer,work,starting);
      this.renderer.info.reset();
      this.native.emit(Phaser.Renderer.Events.RENDER,scene,camera);
      const presentation=scene as PresentationScene,density=renderDensity(scene);
-@@ -363,7 +372,8 @@ export class ThreePresentation {
+@@ -363,7 +373,8 @@ export class ThreePresentation {
        this.game.registry.set('presentationInitialViewReady',false);
        this.game.registry.set('loadingStage','Preparing terrain relief');
        const started=performance.now(),allowance=work.remaining('elevation',1.8);
@@ -1646,7 +1653,16 @@ index 6975eb9..a9599fe 100644
        work.charge('elevation',started);
        return;
      }
-@@ -1202,10 +1212,16 @@ export class ThreePresentation {
+@@ -463,7 +474,7 @@ export class ThreePresentation {
+       if(elevationMs>0)this.elevation.preload(this.orbit.bounds,this.heightEnabled,elevationMs);
+       work.charge('elevation',elevationStart);
+       const geometryStart=performance.now();this.foreground.preload(work.remaining('geometry',.4));work.charge('geometry',geometryStart);
+-      this.shaderWarmup.advanceOptional(this.renderer,this.orbit.camera,work);
++      if(!starting)this.shaderWarmup.advanceOptional(this.renderer,this.orbit.camera,work);
+     }
+     if(this.frameDiagnostics){const ms=performance.now()-backgroundStart;this.diag.background+=ms;this.diag.backgroundWorst=Math.max(ms,this.diag.backgroundWorst);}
+     work.reportPresentationMs(performance.now()-cpuStart);
+@@ -1202,10 +1213,16 @@ export class ThreePresentation {
      this.game.registry.set('presentationError','The graphics could not be prepared. Return to the menu and reopen your save.');
      this.game.loop.sleep();
    }
@@ -1665,7 +1681,7 @@ index 6975eb9..a9599fe 100644
        if(this.stopped||this.contextLost||epoch!==this.preparationEpoch)return;
        if(this.game.registry.get('presentationError'))return;
        this.programsReady=true;this.game.registry.set('presentationProgramsReady',true);
-@@ -1240,11 +1256,13 @@ export class ThreePresentation {
+@@ -1240,11 +1257,13 @@ export class ThreePresentation {
      // meshes and gameplay survive; their GPU residency fences do not.
      this.gpuTimer=new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
      this.textures.invalidate();
@@ -1680,7 +1696,7 @@ index 6975eb9..a9599fe 100644
      window.removeEventListener(FRAME_DIAGNOSTICS_EVENT,this.onDiagnosticChange);
      this.diagnosticsPanel?.remove();this.diagnosticsPanel=null;this.diagnosticsParent=null;
      this.game.events.off(GAME_DISPOSING,this.destroy,this);this.game.events.off(Phaser.Core.Events.DESTROY,this.destroy,this);
-@@ -1253,14 +1271,16 @@ export class ThreePresentation {
+@@ -1253,14 +1272,16 @@ export class ThreePresentation {
      if(this.game.input.mouse&&this.originalMouseEnabled!==undefined)this.game.input.mouse.enabled=this.originalMouseEnabled;
      if(this.game.input.touch&&this.originalTouchEnabled!==undefined)this.game.input.touch.enabled=this.originalTouchEnabled;
      this.preparationEpoch++;this.recoveryDeadline.clear();this.shaderWarmup.destroy();
@@ -1938,3 +1954,16 @@ index f78dda1..0c27fa3 100644
 +  return actorSpriteSubjects(context.getImageData(0,0,image.width,image.height).data,image.width,image.height,art.columns,art.rows,art.path);
 + }finally{canvas.width=canvas.height=1;}
 +}
+diff --git a/src/components/HUD.tsx b/src/components/HUD.tsx
+index 65abf46..2a3da3d 100644
+--- a/src/components/HUD.tsx
++++ b/src/components/HUD.tsx
+@@ -26,7 +26,7 @@ export function HUD() {
+   // or an attached pointer must not repeatedly switch the status panel layout.
+   const [compactHud] = useState(() => Capacitor.isNativePlatform()
+     || window.matchMedia('(hover: none), (pointer: coarse)').matches);
+-  const [menuExpanded, setMenuExpanded] = useState(false);
++  const [menuExpanded, setMenuExpanded] = useState(() => Capacitor.isNativePlatform());
+   const [questVisible, setQuestVisible] = useState(true);
+   const hp = useGameStore((s) => s.hp);
+   const maxHp = useGameStore((s) => s.maxHp);
