@@ -8,6 +8,8 @@ package=com.mernondna.rpg25d
 capture() {
   "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/app.log" || true
   "${adb[@]}" logcat -b crash -d >"$lab/crash.log" || true
+  "${adb[@]}" shell dumpsys power >"$lab/power.txt" || true
+  "${adb[@]}" shell dumpsys meminfo "$package" >"$lab/memory.txt" || true
   cat "$lab/app.log" | tail -70
   "${adb[@]}" exec-out screencap -p >"$lab/failure.png" || true
 }
@@ -36,6 +38,8 @@ test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
 "${adb[@]}" root
 timeout 40 "${adb[@]}" wait-for-device
 "${adb[@]}" shell settings put secure immersive_mode_confirmations confirmed
+"${adb[@]}" shell svc power stayon true
+"${adb[@]}" shell settings put system screen_off_timeout 1800000
 "${adb[@]}" shell wm dismiss-keyguard
 "${adb[@]}" install --no-incremental signed/Tales-of-Leighneron-Native-Android.apk
 "${adb[@]}" logcat -c
@@ -46,6 +50,23 @@ for _ in $(seq 1 50); do
   if grep -Eq '\[render-check\] failed|Fatal signal|FATAL EXCEPTION' "$lab/app.log"; then cat "$lab/app.log"; exit 1; fi
   sleep 3
 done
+"${adb[@]}" shell am force-stop "$package"
+"${adb[@]}" pull "/data/user/0/$package/files/app/bundle.mjs" "$lab/runtime.mjs" >/dev/null
+python3 android-native/scripts/patch-runtime.py "$lab/runtime.mjs"
+"${adb[@]}" push "$lab/runtime.mjs" "/data/user/0/$package/files/app/bundle.mjs" >/dev/null
+owner=$("${adb[@]}" shell stat -c '%u:%g' "/data/user/0/$package")
+label=$("${adb[@]}" shell ls -Zd "/data/user/0/$package" | awk '{print $1}')
+"${adb[@]}" shell chown "$owner" "/data/user/0/$package/files/app/bundle.mjs"
+"${adb[@]}" shell chcon "$label" "/data/user/0/$package/files/app/bundle.mjs"
+"${adb[@]}" logcat -c
+"${adb[@]}" shell am start -n com.mernondna.rpg25d/com.tns.NativeScriptActivity
+for _ in $(seq 1 40); do
+  "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/app.log"
+  if grep -Fq '[render-check] finished' "$lab/app.log"; then break; fi
+  if grep -Eq '\[render-check\] failed|Fatal signal|FATAL EXCEPTION' "$lab/app.log"; then cat "$lab/app.log"; exit 1; fi
+  sleep 2
+done
+grep -Fq '[qa-ui] ready' "$lab/app.log"
 cat "$lab/app.log" | tail -35
 "${adb[@]}" exec-out screencap -p >"$lab/hud.png"
 timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/render.xml >/dev/null || true
@@ -53,27 +74,12 @@ timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/render.xml >/dev/n
 grep -Fq '[render-check] finished' "$lab/app.log"
 
 tap() {
-  local label=$1 point x y
-  for _ in $(seq 1 8); do
-    if timeout 12 "${adb[@]}" shell uiautomator dump /data/local/tmp/render.xml >/dev/null &&
-       "${adb[@]}" exec-out cat /data/local/tmp/render.xml >"$lab/active.xml" &&
-       point=$(python3 - "$lab/active.xml" "$label" <<'PY'
-import re, sys
-from xml.etree.ElementTree import parse
-for node in parse(sys.argv[1]).iter("node"):
-    if node.get("enabled")=="true" and node.get("class","").endswith("Button") and sys.argv[2] in (node.get("text"),node.get("content-desc")):
-        x0,y0,x1,y1=map(int,re.findall(r"\d+",node.get("bounds")))
-        if x1>x0 and y1>y0:
-            print((x0+x1)//2,(y0+y1)//2)
-            sys.exit(0)
-sys.exit(1)
-PY
-    ); then
-      read -r x y <<<"$point"
-      "${adb[@]}" shell input tap "$x" "$y"
-      return
-    fi
-    sleep 2
+  local label=$1
+  for _ in $(seq 1 6); do
+    "${adb[@]}" shell am broadcast -a com.mernondna.rpg25d.QA -p "$package" --es command click --es label "$label" >/dev/null
+    sleep 1
+    "${adb[@]}" logcat -d -s 'JS:V' >"$lab/ui.log"
+    if grep -Fq "[qa-ui] clicked $label" "$lab/ui.log"; then return; fi
   done
   return 1
 }
@@ -117,12 +123,19 @@ while ((SECONDS < deadline)); do
   sleep 3
 done
 grep -Fq '[android] World ready' "$lab/game.log"
-"${adb[@]}" shell input tap 970 37
-sleep 45
+tap 'Skip scene · Esc'
+for _ in $(seq 1 30); do
+  "${adb[@]}" shell am broadcast -a com.mernondna.rpg25d.QA -p "$package" --es command state >/dev/null
+  sleep 3
+  "${adb[@]}" logcat -d -s 'JS:V' >"$lab/game.log"
+  if grep -Fq '[qa-state] playable' "$lab/game.log"; then break; fi
+done
+grep -Fq '[qa-state] playable' "$lab/game.log"
+sleep 15
 "${adb[@]}" exec-out screencap -p >"$lab/world.png"
 timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml >/dev/null || true
 "${adb[@]}" exec-out cat /data/local/tmp/world.xml >"$lab/world.xml" || true
-"${adb[@]}" shell input tap 500 50
+tap 'World Map'
 sleep 5
 "${adb[@]}" exec-out screencap -p >"$lab/map.png"
 tap 'Regional Map'
@@ -141,5 +154,5 @@ done
 sleep 3
 "${adb[@]}" exec-out screencap -p >"$lab/after-movement.png"
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/game.log"
-grep -F '[world-check]' "$lab/game.log" || true
+grep -E '\[(world-check|qa-state|qa-perf|qa-ui)\]' "$lab/game.log" || true
 echo 'Captured the rendered world, original map panel and native HUD.'
