@@ -10,6 +10,10 @@ import { Button, Div } from '@triniwiz/nativescript-masonkit';
 import select from 'query-selector';
 import { packagedAssetPath } from './local-fetch';
 
+// Give the OpenGL world an independent Android SurfaceView. The native UI
+// compositor can then lay out and display overlays while world frames present.
+Canvas.useSurface = true;
+
 const canvasDocument = globalThis.document;
 const gameRoot = visualDocument.createElement('GridLayout');
 const worldLayer = new GridLayout();

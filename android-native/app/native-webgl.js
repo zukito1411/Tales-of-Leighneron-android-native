@@ -48,10 +48,10 @@ export async function prepareNativeWebGL(parent, width, height, signal) {
   try {
     parent.append(canvas);
     await waitForSurface(canvas, signal);
-    // The threaded Canvas backend can hold all Android animation callbacks
-    // back while its presentation queue is stuck, including Phaser teardown.
+    // CPU-backed atlases stay separate from the world's native render thread.
+    // SurfaceView presents its frames independently of Android's UI compositor.
     const context = canvas.getContext('webgl2', {
-      alpha: false, antialias: false, powerPreference: 'high-performance', threaded: false,
+      alpha: false, antialias: false, powerPreference: 'high-performance', threaded: true,
     });
     if (!context) throw new Error('Android WebGL 2 is unavailable.');
     checkShaders(context);

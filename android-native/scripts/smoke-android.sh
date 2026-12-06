@@ -42,7 +42,7 @@ PY
 trap cleanup EXIT
 
 # Each Actions job runs on a fresh host with its own Android SDK installation.
-timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
 
 # Use the release variant with a throwaway certificate for the emulator.
 # The publish job applies the private, pinned certificate separately.
@@ -61,7 +61,7 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
 image='system-images;android-37.0;google_apis;x86_64'
-timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n leighneron-smoke -k "$image"
@@ -132,7 +132,8 @@ screen() {
 
 tap_menu_button() {
   local name=$1 point action x y
-  for _ in $(seq 1 8); do
+  local deadline=$((SECONDS + 180))
+  while (( SECONDS < deadline )); do
     if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
 import re
 import sys
@@ -214,11 +215,27 @@ tap_menu_button 'Start New Game'
 wait_for_log 'Optimizing atlases' 850
 "${adb[@]}" exec-out screencap -p > "$qa_root/loading.png"
 wait_for_log '[android] World ready' 850
-sleep 4
-"${adb[@]}" exec-out screencap -p > "$qa_root/story.png"
+# A slow first GPU frame can delay the separate story-image decode.
+for attempt in $(seq 1 30); do
+  sleep 2
+  "${adb[@]}" exec-out screencap -p > "$qa_root/story.png"
+  if python3 - "$qa_root/story.png" <<'STORY'
+from PIL import Image
+import sys
+im=Image.open(sys.argv[1]).convert('RGB');w,h=im.size
+colors=im.crop((w*.03,h*.2,w*.28,h*.75)).resize((96,80)).quantize(colors=64).getcolors()
+sys.exit(0 if len(colors)>=16 and max(n for n,_ in colors)<6450 else 1)
+STORY
+  then break; fi
+done
 # Tap the original Skip control using the emulator's fixed landscape viewport.
 "${adb[@]}" shell input tap 980 38
-sleep 18
+# The original return transition waits for visible terrain before enabling HUD.
+tap_menu_button 'World Map'
+sleep 3
+"${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
+tap_menu_button Close
+sleep 3
 "${adb[@]}" exec-out screencap -p > "$qa_root/world.png"
 python3 - "$qa_root" <<'PIXELS'
 from pathlib import Path
@@ -259,10 +276,6 @@ distance=math.hypot(a['worldX']-b['worldX'],a['worldY']-b['worldY'])
 print('Saved movement distance',distance)
 assert distance>2,'Joystick did not move the character'
 MOVE
-tap_menu_button 'World Map'
-sleep 4
-"${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
-tap_menu_button Close
 echo 'Verified the gold loading meter, original story artwork, world, pointer movement and map'
 
 # Continue must restore the same journey from persistent storage after restart.
