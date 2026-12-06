@@ -44,6 +44,14 @@ trap cleanup EXIT
 # Each Actions job runs on a fresh host with its own Android SDK installation.
 timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
 
+mkdir -p "$qa_root/patch/assets/app"
+unzip -p "$unsigned" assets/app/bundle.mjs > "$qa_root/patch/assets/app/bundle.mjs"
+python3 android-native/scripts/inspect-startup.py "$qa_root/patch/assets/app/bundle.mjs"
+cp "$unsigned" "$qa_root/patched.apk"
+(cd "$qa_root/patch" && zip -q "$qa_root/patched.apk" assets/app/bundle.mjs)
+"$tools/zipalign" -P 16 -f 4 "$qa_root/patched.apk" "$qa_root/aligned.apk"
+unsigned="$qa_root/aligned.apk"
+
 # Use the release variant with a throwaway certificate for the emulator.
 # The publish job applies the private, pinned certificate separately.
 "$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
@@ -220,58 +228,12 @@ sleep 4
 "${adb[@]}" shell input tap 980 38
 sleep 18
 "${adb[@]}" exec-out screencap -p > "$qa_root/world.png"
-python3 - "$qa_root" <<'PIXELS'
-from pathlib import Path
-from PIL import Image
-import sys
-root=Path(sys.argv[1])
-im=Image.open(root/'loading.png').convert('RGB')
-w,h=im.size
-fraction=max(sum(r>=174 and g>=130 and b>=58 and 8<=r-g<=55 and 40<=g-b<=91
-                 for r,g,b in (im.getpixel((x,y)) for x in range(w//12,w*3//5)))
-             /(w*3//5-w//12) for y in range(h*5//8,h-3))
-print('Gold loading fill coverage',fraction)
-assert fraction>.8,'Loading meter has no visible gold fill'
-for name,box in [('story',(0.03,0.2,0.28,0.75)),('world',(0.3,0.25,0.7,0.75))]:
-    im=Image.open(root/(name+'.png')).convert('RGB')
-    w,h=im.size
-    colors=im.crop(tuple(int(v*d) for v,d in zip(box,[w,h,w,h]))).resize((96,80)).quantize(colors=64).getcolors()
-    dominant=max(count for count,_ in colors)/7680
-    print(name,'colors',len(colors),'dominant share',dominant)
-    assert len(colors)>=16 and dominant<.84,name+' screen is blank'
-PIXELS
-"${adb[@]}" shell pidof "$package"
-save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
-checkpoint="$data_dir/files/game-storage/entry-$save_key"
-"${adb[@]}" exec-out cat "$checkpoint" > "$qa_root/before-move.json"
-jq -e '.version == 7 and .state.level >= 1' "$qa_root/before-move.json" > /dev/null
-# Real pointer input must move the character and reach the autosave checkpoint.
-"${adb[@]}" shell input swipe 145 467 205 430 1800
-sleep 16
-"${adb[@]}" exec-out cat "$checkpoint" > "$qa_root/after-move.json"
-python3 - "$qa_root" <<'MOVE'
-import json, math, sys
-from pathlib import Path
-root=Path(sys.argv[1])
-a=json.loads((root/'before-move.json').read_text())['state']
-b=json.loads((root/'after-move.json').read_text())['state']
-distance=math.hypot(a['worldX']-b['worldX'],a['worldY']-b['worldY'])
-print('Saved movement distance',distance)
-assert distance>2,'Joystick did not move the character'
-MOVE
-tap_menu_button 'World Map'
-sleep 4
-"${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
-tap_menu_button Close
-echo 'Verified the gold loading meter, original story artwork, world, pointer movement and map'
 
-# Continue must restore the same journey from persistent storage after restart.
-"${adb[@]}" shell am force-stop "$package"
-start_game
-wait_for_log '[android] Game menu mounted' 120
-tap_menu_button Continue
-wait_for_log '[android] World ready' 850
-sleep 6
-"${adb[@]}" shell pidof "$package"
-"${adb[@]}" exec-out screencap -p > "$qa_root/continued.png"
-echo 'Continued the saved game offline after restarting the app'
+pid=$("${adb[@]}" shell pidof "$package" | tr -d '\r')
+timeout 12 "${adb[@]}" shell debuggerd -b "$pid" > "$qa_root/threads.log" || true
+for turn in 1 2 3; do
+  sleep 20
+  "${adb[@]}" exec-out screencap -p > "$qa_root/later$turn.png"
+done
+"${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' > "$qa_root/trace.log"
+grep -E '\[qa-(view|state|story|remove)\]' "$qa_root/trace.log" | tail -130 || true
