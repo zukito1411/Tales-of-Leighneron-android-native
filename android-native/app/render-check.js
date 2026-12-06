@@ -127,7 +127,7 @@ export default function RenderCheck() {
       console.info('[world-check]', JSON.stringify({
         player:{visible:player.visible,texture:player.texture.key,opaque,colored},
         npcs:world.npcs.length,visibleNpcs:world.npcs.filter(npc => npc.visible).length,
-        chunks:world.chunkManager.active.size,
+        chunks:world.chunkManager.active.size,terrain:game.registry.get('presentationStreamPerf'),
       }));
       const start = performance.now();
       let frames = 0;
@@ -136,6 +136,12 @@ export default function RenderCheck() {
         if (performance.now() - start >= 4000) {
           game.events.off('postrender', measure);
           console.info('[world-check] frame rate', Math.round(frames * 1000 / (performance.now() - start)));
+          const profile = game.registry.get('presentationPerf');
+          if (profile) console.info('[world-check] performance', JSON.stringify({
+            cpu:profile.cpuAvgMs,simulation:profile.simulationCpuMs,render:profile.renderAvgMs,
+            prepare:profile.preparationAvgMs,collect:profile.collectionAvgMs,drawCalls:profile.drawCalls,
+            terrain:profile.stream,uploads:profile.cacheRates,
+          }));
         }
       };
       game.events.on('postrender', measure);

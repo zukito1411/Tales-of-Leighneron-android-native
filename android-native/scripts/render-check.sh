@@ -124,6 +124,21 @@ timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml >/dev/nu
 tap 'World Map'
 sleep 3
 "${adb[@]}" exec-out screencap -p >"$lab/map.png"
+tap 'Regional Map'
+sleep 15
+"${adb[@]}" exec-out screencap -p >"$lab/regional-map.png"
+tap 'Zoom in'
+sleep 3
+"${adb[@]}" exec-out screencap -p >"$lab/regional-zoom.png"
+tap 'Close'
+for label in 'Quest Journal' 'Bestiary and lore' 'Gear' 'Status'; do
+  tap "$label"
+  sleep 2
+  tap 'Close'
+done
+"${adb[@]}" shell input swipe 180 450 215 410 1200
+sleep 3
+"${adb[@]}" exec-out screencap -p >"$lab/after-movement.png"
 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' >"$lab/game.log"
 grep -F '[world-check]' "$lab/game.log" || true
 echo 'Captured the rendered world, original map panel and native HUD.'

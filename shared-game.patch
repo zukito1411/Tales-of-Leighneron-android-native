@@ -1967,3 +1967,113 @@ index 65abf46..2a3da3d 100644
    const [questVisible, setQuestVisible] = useState(true);
    const hp = useGameStore((s) => s.hp);
    const maxHp = useGameStore((s) => s.maxHp);
+diff --git a/src/components/RegionalMap.tsx b/src/components/RegionalMap.tsx
+index a1a9c09..1f117b5 100644
+--- a/src/components/RegionalMap.tsx
++++ b/src/components/RegionalMap.tsx
+@@ -8,7 +8,7 @@ import {REGIONAL_MAP_SERVICES} from '../data/regionalMapServices';
+ import {housingFor} from '../data/housing';
+ import {PLAYER_HOMES} from '../data/playerHomes';
+ import {TOWER_DOOR,TOWER_ENTRY_ID,towerCampaignComplete} from '../data/towerOfMight';
+-import {RegionalTileCache,REGIONAL_TILE_WORLD} from './regionalTileCache';
++import {RegionalTileCache,REGIONAL_TILE_WORLD,REGIONAL_TILE_PIXELS} from './regionalTileCache';
+ 
+ export const REGIONAL_SPAN_X=14000,REGIONAL_SPAN_Y=8400;
+ type MapPoint={x:number;y:number};
+@@ -22,16 +22,16 @@ const tileHeight=(REGIONAL_TILE_WORLD/REGIONAL_SPAN_Y*100)+'%';
+ const RegionalTile=memo(function RegionalTile({tx,ty,cache}:{
+  tx:number;ty:number;cache:RegionalTileCache;
+ }){
+- const host=useRef<HTMLDivElement>(null);
++ const surface=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{
+-  if(!host.current)return;
+-  return cache.attach(tx,ty,host.current);
++  if(!surface.current)return;
++  return cache.attach(tx,ty,surface.current);
+  },[cache,tx,ty]);
+- return <div ref={host} className="regional-map-tile" aria-hidden="true" style={{
++ return <div className="regional-map-tile" aria-hidden="true" style={{
+   left:(tx*REGIONAL_TILE_WORLD/REGIONAL_SPAN_X*100)+'%',
+   top:(ty*REGIONAL_TILE_WORLD/REGIONAL_SPAN_Y*100)+'%',
+   width:tileWidth,height:tileHeight,
+- }}/>;
++ }}><canvas ref={surface} width={REGIONAL_TILE_PIXELS} height={REGIONAL_TILE_PIXELS}/></div>;
+ });
+ 
+ export function RegionalMap({select,center,zoom=1}:{
+@@ -108,4 +108,4 @@ export function RegionalMap({select,center,zoom=1}:{
+    </div>
+    <span className="regional-north" aria-label="North is up">N ↑</span>
+  </div>;
+-}
+\ No newline at end of file
++}
+diff --git a/src/components/regionalTileCache.ts b/src/components/regionalTileCache.ts
+index 570f4bd..84fa7b9 100644
+--- a/src/components/regionalTileCache.ts
++++ b/src/components/regionalTileCache.ts
+@@ -57,7 +57,7 @@ const LINEWORK=makeLinework();
+ interface Tile {
+  key:string;tx:number;ty:number;canvas:HTMLCanvasElement;
+  ctx:CanvasRenderingContext2D|null;row:number;finished:boolean;
+- attached:boolean;used:number;
++ attached:boolean;used:number;display:CanvasRenderingContext2D|null;
+ }
+ const tileKey=(tx:number,ty:number)=>tx+':'+ty;
+ 
+@@ -75,25 +75,29 @@ export class RegionalTileCache {
+   this.focusX=x;this.focusY=y;
+   this.schedule();
+  }
+- attach(tx:number,ty:number,host:HTMLElement){
++ attach(tx:number,ty:number,surface:HTMLCanvasElement){
+   const key=tileKey(tx,ty);
+   let tile=this.tiles.get(key);
+   if(!tile){
+    const canvas=document.createElement('canvas');
+    canvas.width=REGIONAL_TILE_PIXELS;canvas.height=REGIONAL_TILE_PIXELS;
+-   canvas.setAttribute('aria-hidden','true');
+    const ctx=canvas.getContext('2d',{alpha:false});
+    if(ctx){ctx.fillStyle=TERRAIN_COLORS.grass;ctx.fillRect(0,0,REGIONAL_TILE_PIXELS,REGIONAL_TILE_PIXELS);}
+-   tile={key,tx,ty,canvas,ctx,row:0,finished:!ctx,attached:false,used:0};
++   tile={key,tx,ty,canvas,ctx,row:0,finished:!ctx,attached:false,used:0,display:null};
+    this.tiles.set(key,tile);
+   }
+   tile.attached=true;
+   tile.used=++this.sequence;
+-  host.replaceChildren(tile.canvas);
++  // React owns the displayed canvas. The cache retains a detached bitmap so
++  // native views can unmount without losing prepared terrain on backtracking.
++  const display=surface.getContext('2d',{alpha:false});
++  tile.display=display;
++  display?.drawImage(tile.canvas,0,0);
+   this.trim();
+   this.schedule();
+   return ()=>{
+-   if(tile.canvas.parentElement===host)host.removeChild(tile.canvas);
++   if(tile.display!==display)return;
++   tile.display=null;
+    tile.attached=false;
+    tile.used=++this.sequence;
+    this.trim();
+@@ -121,6 +125,7 @@ export class RegionalTileCache {
+    this.drawRoads(current);
+    current.finished=true;
+   }
++  current.display?.drawImage(current.canvas,0,0);
+   this.schedule();
+  };
+  private drawRow(tile:Tile){
+@@ -168,8 +173,8 @@ export class RegionalTileCache {
+   if(this.frame)window.cancelAnimationFrame(this.frame);
+   this.frame=0;
+   for(const tile of this.tiles.values()){
+-   tile.canvas.remove();tile.canvas.width=0;tile.canvas.height=0;
++   tile.display=null;tile.canvas.width=0;tile.canvas.height=0;
+   }
+   this.tiles.clear();
+  }
+-}
+\ No newline at end of file
++}

@@ -65,6 +65,12 @@ jobs:
           marker="if(import.meta.env.DEV&&new URLSearchParams(window.location.search).has('e2e'))window.__mernondnaGame=game;"
           assert marker in source
           target.write_text(source.replace(marker,"window.__mernondnaGame=game;"))
+          target=Path('src/game/presentation25d/ThreePresentation.ts')
+          source=target.read_text()
+          assert 'private frameDiagnostics=getFrameDiagnosticsEnabled();' in source
+          source=source.replace('private frameDiagnostics=getFrameDiagnosticsEnabled();','private frameDiagnostics=true;')
+          source=source.replace('private syncDiagnosticsPanel(){','private syncDiagnosticsPanel(){\n    if(nativeAndroid)return;')
+          target.write_text(source)
           PYGAME
           npm run test:types
           npm exec --no -- tsc -p tsconfig.node.json --noEmit
@@ -141,7 +147,7 @@ jobs:
   inspect:
     needs: sign
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:

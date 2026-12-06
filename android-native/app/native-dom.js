@@ -25,9 +25,11 @@ class RasterCanvas extends OffscreenCanvas {
     // OffscreenCanvas normally creates another EGL context. Atlas cropping,
     // pixel edits and terrain painting need one stable CPU bitmap instead.
     const alpha = options.alpha !== false;
-    const native = globalThis.CanvasModule.CanvasRenderingContext2D.withCpu(
-      this.width, this.height, 1, alpha, -16777216, 160, 0,
+    const pointer = org.nativescript.canvas.NSCCanvas.nativeInitContextWithCustomSurface(
+      this.width, this.height, 1, alpha, -16777216, 160, 0, 0,
     );
+    // create2DContext takes ownership of this newly allocated native reference.
+    const native = globalThis.CanvasModule.create2DContext(BigInt(pointer.toString()));
     const context = new CanvasRenderingContext2D(null, { ...options, alpha, willReadFrequently: true }, native);
     context._canvas = this;
     context.__threaded = false;
