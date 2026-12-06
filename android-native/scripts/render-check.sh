@@ -117,12 +117,13 @@ while ((SECONDS < deadline)); do
   sleep 3
 done
 grep -Fq '[android] World ready' "$lab/game.log"
-sleep 12
+"${adb[@]}" shell input tap 970 37
+sleep 45
 "${adb[@]}" exec-out screencap -p >"$lab/world.png"
 timeout 15 "${adb[@]}" shell uiautomator dump /data/local/tmp/world.xml >/dev/null || true
 "${adb[@]}" exec-out cat /data/local/tmp/world.xml >"$lab/world.xml" || true
-tap 'World Map'
-sleep 3
+"${adb[@]}" shell input tap 500 50
+sleep 5
 "${adb[@]}" exec-out screencap -p >"$lab/map.png"
 tap 'Regional Map'
 sleep 15
