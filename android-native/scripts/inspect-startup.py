@@ -18,7 +18,7 @@ swap("node.panelKey = key;", "node.panelKey = key;console.log('[qa-story] decode
 
 
 swap("alpha: false, antialias: false, powerPreference: 'high-performance', threaded: false,", "alpha: false, antialias: false, powerPreference: 'high-performance', threaded: true,")
-swap("const node = createNode(storyPanel ? 'story-panel-image' : type, props);", "const node = createNode(type, props);")
+swap("(storyPanel ? 'story-panel-image' : type, props)", "(type, props)")
 helper="""
 function qaInline(node,path){
  if(node.__path===path)return node.__data;
