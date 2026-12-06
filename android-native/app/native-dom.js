@@ -226,7 +226,10 @@ export function createNode(tag, props = {}) {
   // The quality setting uses them as flex and grid containers.
   const qualityLayout = (tag === 'label' && props.className === 'graphics-quality')
     || (tag === 'span' && props.className === 'graphics-quality-copy');
-  const node = installNodeAccessors(createVisualElement(qualityLayout ? 'div' : tag));
+  const cinematicTitle = tag === 'span' && Array.isArray(props.children)
+    && props.children.some(child => child?.props?.className === 'cinematic-memory-label');
+  const node = installNodeAccessors(createVisualElement(qualityLayout || cinematicTitle ? 'div' : tag));
+  if (cinematicTitle) node.className = 'native-cinematic-title';
   if (tag === 'svg') {
     node.gpu = false;
     node.threaded = false;

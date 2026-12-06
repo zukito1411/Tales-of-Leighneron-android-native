@@ -136,3 +136,29 @@
     height: calc(92vw * .5628);
   }
 }
+
+/* Center through layout so stick movement uses an ordinary pixel translation. */
+.joystick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-knob {
+  position: relative;
+  left: auto;
+  top: auto;
+  transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+}
+
+.native-cinematic-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.native-cinematic-title .cinematic-memory-label {
+  margin-left: 0;
+}
