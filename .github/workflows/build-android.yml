@@ -65,11 +65,12 @@ jobs:
           npm run build:apk --prefix android-native
       - name: Fetch the published asset-pack index
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --silent --show-error \
-            https://api.github.com/repos/zukito1411/tales-of-leighneron-2-5d/releases/tags/leighneron-assets-v1 \
-            -o "$RUNNER_TEMP/hosted-assets.json"
+          gh api repos/zukito1411/tales-of-leighneron-2-5d/releases/tags/leighneron-assets-v1 \
+            > "$RUNNER_TEMP/hosted-assets.json"
       - name: Upload separate asset packs
         uses: actions/upload-artifact@v4
         with:
