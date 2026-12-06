@@ -42,7 +42,7 @@ PY
 trap cleanup EXIT
 
 # Each Actions job runs on a fresh host with its own Android SDK installation.
-timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
 
 mkdir -p "$qa_root/patch/assets/app"
 unzip -p "$unsigned" assets/app/bundle.mjs > "$qa_root/patch/assets/app/bundle.mjs"
@@ -69,7 +69,7 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
 image='system-images;android-37.0;google_apis;x86_64'
-timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n leighneron-smoke -k "$image"
@@ -222,8 +222,10 @@ tap_menu_button 'Start New Game'
 wait_for_log 'Optimizing atlases' 850
 "${adb[@]}" exec-out screencap -p > "$qa_root/loading.png"
 wait_for_log '[android] World ready' 850
-sleep 4
+sleep 6
 "${adb[@]}" exec-out screencap -p > "$qa_root/story.png"
+sleep 12
+"${adb[@]}" exec-out screencap -p > "$qa_root/story-later.png"
 # Tap the original Skip control using the emulator's fixed landscape viewport.
 "${adb[@]}" shell input tap 980 38
 sleep 18

@@ -15,6 +15,19 @@ swap('game = createdGame;', 'game = createdGame;window.__qaGame=game;')
 swap("console.info('[android] World ready');", "console.info('[android] World ready');for(const n of [4,35,65])setTimeout(()=>{try{globalThis.__qaDump()}catch(e){console.log('[qa-dump-error]',e.stack)}},n*1000);")
 swap('function renderStoryPanel(node) {', "function renderStoryPanel(node) {console.log('[qa-story] render',node.localName,node.svgChildren.map(c=>c.localName));")
 swap("node.panelKey = key;", "node.panelKey = key;console.log('[qa-story] decoded',path,viewport,node.imageSource.width,node.imageSource.height);")
-# Hide deleted Android views before detaching them from the layout tree.
-swap('    parent.removeChild(child);', "    console.log('[qa-remove]',child.localName,child.className);child.visibility='collapse';parent.removeChild(child);")
+
+
+swap("alpha: false, antialias: false, powerPreference: 'high-performance', threaded: false,", "alpha: false, antialias: false, powerPreference: 'high-performance', threaded: true,")
+swap("const node = createNode(storyPanel ? 'story-panel-image' : type, props);", "const node = createNode(type, props);")
+helper="""
+function qaInline(node,path){
+ if(node.__path===path)return node.__data;
+ const file=new java.io.RandomAccessFile(path,'r');
+ try{const bytes=Array.create('byte',file.length());file.readFully(bytes);node.__data='data:image/'+(path.endsWith('.webp')?'webp':'png')+';base64,'+android.util.Base64.encodeToString(bytes,2);node.__path=path;return node.__data;}finally{file.close()}
+}
+"""
+swap('function markup(node, color) {',helper+'function markup(node, color) {')
+swap('? (0,_local_fetch__WEBPACK_IMPORTED_MODULE_1__.packagedAssetPath)(value) : value;', '? qaInline(node,(0,_local_fetch__WEBPACK_IMPORTED_MODULE_1__.packagedAssetPath)(value)) : value;')
+s=s.replace('v.nativeView?.getVisibility?.(),v.nativeView?.getAlpha?.()', 'v.nativeView?.getVisibility?.(),v.nativeView?.getAlpha?.(),v.nativeView?.getWidth?.(),v.nativeView?.getHeight?.()')
+
 p.write_text(s)
