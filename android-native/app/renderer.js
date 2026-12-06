@@ -35,6 +35,10 @@ function update(node, previous, next) {
         if (property.startsWith('--')) node.style.setProperty(property, entry == null ? '' : String(entry));
         else node.style[property] = entry ?? unsetValue;
       }
+    } else if (node.localName === 'canvas' && (key === 'width' || key === 'height')) {
+      // Canvas bitmap dimensions count pixels. DOM attributes are strings,
+      // which the native Canvas interprets as density-scaled layout lengths.
+      node[key] = Number(value ?? (key === 'width' ? 300 : 150));
     } else if (node.localName === 'img' && (key === 'width' || key === 'height')) {
       node.style['css:' + key] = value ?? unsetValue;
     } else if (key === 'disabled') {

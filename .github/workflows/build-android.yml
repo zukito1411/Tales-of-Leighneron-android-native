@@ -1,10 +1,8 @@
-name: Build Android APK and asset packs
+name: Inspect Android texture transfers and HUD
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: [codex/android-render-qa]
 
 permissions:
   contents: read
@@ -14,127 +12,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    outputs:
-      version-code: ${{ steps.release.outputs.version-code }}
-      version-name: ${{ steps.release.outputs.version-name }}
-    env:
-      NATIVESCRIPT_DISABLE_USAGE_REPORTING: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Prepare the pinned game source
-        run: node prepare-native-source.mjs
-      - name: Ensure Android build tools are installed
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.1' 'build-tools;36.0.0' 'emulator' 'platform-tools'
-          "$ANDROID_HOME/emulator/emulator" -help > "$RUNNER_TEMP/emulator-help.txt"
-          grep -q 'usage: emulator' "$RUNNER_TEMP/emulator-help.txt"
-      - name: Configure the Maven Central mirror
-        run: |
-          gradle_init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-          mkdir -p "$gradle_init_dir"
-          cat > "$gradle_init_dir/leighneron-central-mirror.gradle" <<'GRADLE'
-          gradle.beforeProject { project ->
-              [project.buildscript.repositories, project.repositories].each { repositories ->
-                  repositories.withType(MavenArtifactRepository).configureEach { repository ->
-                      if (repository.url?.host == 'repo.maven.apache.org') {
-                          repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
-                      }
-                  }
-              }
-          }
-          GRADLE
-      - name: Prepare native Android and build the asset packs
-        working-directory: game-source
-        run: |
-          npm ci
-          npm ci --prefix android-native
-          npm run test:types
-          npm exec --no -- tsc -p tsconfig.node.json --noEmit
-          npm run build:apk --prefix android-native
-      - name: Fetch the published asset-pack index
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --silent --show-error \
-            https://api.github.com/repos/zukito1411/tales-of-leighneron-2-5d/releases/tags/leighneron-assets-v1 \
-            -o "$RUNNER_TEMP/hosted-assets.json"
-      - name: Upload separate asset packs
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tales-of-Leighneron-Android-Asset-Packs
-          path: |
-            game-source/android-native/asset-packs/*.zip
-            game-source/android-native/generated/native-assets.json
-          if-no-files-found: error
-          compression-level: 0
-      - name: Assemble and verify the unsigned release APK
-        id: release
-        working-directory: game-source/android-native
-        run: |
-          set -euo pipefail
-          # Keep native upgrades above the original Android workflow's version codes.
-          version_code=$((1000000 + GITHUB_RUN_NUMBER))
-          version_name="$(node -p 'require("./package.json").version')"
-          bash platforms/android/gradlew -p platforms/android :app:assembleRelease -Prelease -PciUnsignedRelease \
-            "-PappPath=$PWD/app" "-PappResourcesPath=$PWD/App_Resources" \
-            "-PciVersionCode=$version_code" "-PciVersionName=$version_name" --no-daemon --console=plain
-          apk=platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          python3 scripts/verify-split-apk.py "$apk" --hosted-release "$RUNNER_TEMP/hosted-assets.json"
-          printf 'version-code=%s\nversion-name=%s\n' "$version_code" "$version_name" >> "$GITHUB_OUTPUT"
-      - name: Upload the unsigned APK for signing
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-Unsigned-Release
-          path: game-source/android-native/platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  publish:
-    name: Publish the signed Android APK
-    needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
-      contents: write
-    env:
-      VERSION_CODE: ${{ needs.build.outputs.version-code }}
-      VERSION_NAME: ${{ needs.build.outputs.version-name }}
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Install the APK signing tools
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
-      - uses: actions/download-artifact@v4
-        with:
-          name: Android-Unsigned-Release
-          path: unsigned
-      - name: Sign with the permanent Leighneron release key
-        id: sign
+      - name: Download the existing signed render check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash android-native/scripts/sign-release-apk.sh unsigned/app-release-unsigned.apk release-assets
-      - name: Publish the APK and SHA-256 checksum
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNER_SHA256: ${{ steps.sign.outputs.certificate }}
-        run: bash android-native/scripts/publish-android-release.sh release-assets
+        run: gh run download 47604780037 --repo "$GITHUB_REPOSITORY" --name Leighneron-render-check --dir signed
+      - name: Prepare matching source files
+        run: node prepare-native-source.mjs
+      - name: Inspect gameplay after the opening scene
+        run: bash android-native/scripts/render-check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-render-evidence
+          path: ${{ runner.temp }}/render-evidence
+          if-no-files-found: warn
+      - name: Stop the owned emulator
+        if: always()
+        run: timeout 12 "$ANDROID_HOME/platform-tools/adb" -s emulator-5558 emu kill || true
