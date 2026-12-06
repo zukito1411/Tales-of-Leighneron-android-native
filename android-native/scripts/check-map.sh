@@ -140,9 +140,10 @@ screen() {
 
 tap_menu_button() {
   local name=$1 point action x y
+  local match_mode=${2:-exact}
   local deadline=$((SECONDS + 45))
   while (( SECONDS < deadline )); do
-    if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
+    if screen && point=$(python3 - "$qa_root/screen.xml" "$name" "$match_mode" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -158,7 +159,7 @@ for node in nodes:
     labels = (node.get("content-desc"), node.get("text"))
     if immersive_prompt and node.get("package") == "android" and "Got it" in labels:
         action = "dismiss"
-    elif not immersive_prompt and node.get("package") == "com.mernondna.rpg25d" and sys.argv[2] in labels:
+    elif not immersive_prompt and node.get("package") == "com.mernondna.rpg25d" and (sys.argv[2] in labels or sys.argv[3] == 'prefix' and any(label and label.startswith(sys.argv[2]) for label in labels)):
         action = "select"
     else:
         continue
@@ -206,7 +207,7 @@ sleep 3
 "${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
 screen || true
 cp "$qa_root/screen.xml" "$qa_root/map.xml" || true
-tap_menu_button Highmere
+tap_menu_button Highmere prefix
 sleep 2
 "${adb[@]}" exec-out screencap -p > "$qa_root/destination.png"
 tap_menu_button Cancel
