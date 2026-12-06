@@ -1,5 +1,6 @@
-import { Application, CSSType, Dialogs, GridLayout, Screen, knownFolders, unsetValue } from '@nativescript/core';
+import { Application, CSSType, Dialogs, GridLayout, Image, Screen, knownFolders, unsetValue, widthProperty, heightProperty } from '@nativescript/core';
 import { Canvas, CanvasRenderingContext2D, ImageData, OffscreenCanvas } from '@nativescript/canvas';
+import { setParentPercentSize } from '@nativescript/canvas/Canvas/utils';
 import { Svg } from '@nativescript/canvas-svg';
 import {
   aliasTagName, document as visualDocument, makeTweakable, makeView, registerDOMElement, scope,
@@ -160,8 +161,21 @@ aliasTagName((tag) => tag.toLowerCase());
 for (const { tag, ctor, isContainer } of getMasonKitElements()) {
   registerView(tag.toLowerCase(), ctor, isContainer);
 }
-registerView('canvas', Canvas, false);
+// Layout dimensions must resize the Android view without resizing its pixel
+// buffer. React sets the independent bitmap width and height numerically.
+class DisplayCanvas extends Canvas {
+  [widthProperty.setNative](value) {
+    this.__setLayoutLength(widthProperty.setNative, value);
+    setParentPercentSize(this, true, value);
+  }
+  [heightProperty.setNative](value) {
+    this.__setLayoutLength(heightProperty.setNative, value);
+    setParentPercentSize(this, false, value);
+  }
+}
+registerView('canvas', DisplayCanvas, false);
 registerView('svg', Svg, false);
+registerView('story-panel-image', Image, false);
 
 class NativeSelect extends Button {
   optionItems = [];
@@ -209,6 +223,11 @@ export function createNode(tag, props = {}) {
   const qualityLayout = (tag === 'label' && props.className === 'graphics-quality')
     || (tag === 'span' && props.className === 'graphics-quality-copy');
   const node = installNodeAccessors(createVisualElement(qualityLayout ? 'div' : tag));
+  if (tag === 'svg') {
+    node.gpu = false;
+    node.threaded = false;
+    node.sync = true;
+  }
   if (props.className === 'game-canvas') {
     console.info('[android] Preparing game viewport');
     node.isGameSurface = true;

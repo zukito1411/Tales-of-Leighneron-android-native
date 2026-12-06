@@ -151,7 +151,7 @@ async function openGame() {
       await new Promise((resolve) => setTimeout(resolve, 16));
     }
     if (!App) {
-      const { default: Game } = await import('./render-check');
+      const { default: Game } = await import('../../src/App');
       const { allowExplicitNewGame } = require('../../src/utils/save');
       const { waitForGameDisposal } = require('../../src/game/systems/gameLifetime');
       finalizeReload = async () => {
@@ -192,7 +192,7 @@ Application.run({
       Application.addCss(adaptNativeCss(startupStyles));
       androidRoot.backgroundColor = '#0b1412';
       dispose = renderApp(StartupSplash, root, showStartupError);
-      void openGame();
+      void checkGameFiles();
     } catch (error) { showStartupError(error); }
     return androidRoot;
   },

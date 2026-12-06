@@ -3,7 +3,7 @@ import createReconciler from 'react-reconciler';
 import { hostConfig, ConcurrentRoot } from '@nativescript-community/react/src/host-config.js';
 import { unsetValue } from '@nativescript/core';
 import { createNode, updateSelect } from './native-dom';
-import { renderSvg } from './svg';
+import { renderStoryPanel, renderSvg } from './svg';
 
 const reserved = new Set(['children', 'key', 'ref']);
 const changes = new Set();
@@ -109,7 +109,9 @@ export const reconciler = createReconciler({
   getChildHostContext(context, type) { return context === 'svg' || type === 'svg' ? 'svg' : context; },
   createInstance(type, props, _root, context) {
     if (context === 'svg' && type !== 'svg') return { localName: type, svgProps: props, svgChildren: [] };
-    const node = createNode(type, props);
+    const storyPanel = type === 'svg' && Children.toArray(props.children).some(child =>
+      child?.type === 'image' && child.props.href?.startsWith('~/assets/cinematics/'));
+    const node = createNode(storyPanel ? 'story-panel-image' : type, props);
     update(node, {}, props);
     if (type === 'svg') {
       node.svgProps = props;
@@ -137,6 +139,7 @@ export const reconciler = createReconciler({
   resetAfterCommit() {
     for (const node of changes) {
       if (node.localName === 'select') updateSelect(node);
+      else if (node.localName === 'story-panel-image') renderStoryPanel(node);
       else if (node.localName === 'svg') renderSvg(node);
     }
     changes.clear();

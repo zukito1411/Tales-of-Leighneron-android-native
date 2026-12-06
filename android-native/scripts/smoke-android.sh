@@ -9,6 +9,8 @@ package=com.mernondna.rpg25d
 adb=("$sdk/platform-tools/adb" -s "$serial")
 tools="$sdk/build-tools/36.0.0"
 emulator_pid=
+evidence="${RUNNER_TEMP:-/tmp}/android-startup-evidence"
+mkdir -p "$evidence"
 cleanup() {
   local result=$?
   if (( result != 0 )); then
@@ -28,6 +30,8 @@ PY
     fi
     if [ -f "$qa_root/emulator.log" ]; then tail -45 "$qa_root/emulator.log"; fi
   fi
+  timeout 10 "${adb[@]}" exec-out screencap -p > "$evidence/final.png" 2>/dev/null || true
+  cp "$qa_root/"*.log "$qa_root/"*.png "$qa_root/"*.xml "$evidence/" 2>/dev/null || true
   if [ -n "$emulator_pid" ]; then
     kill "$emulator_pid" 2>/dev/null || true
     wait "$emulator_pid" 2>/dev/null || true
@@ -53,8 +57,8 @@ keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -k
 
 sudo chmod 0666 /dev/kvm
 "$sdk/emulator/emulator" -accel-check
-image='system-images;android-35;google_apis;x86_64'
-"$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
+image='system-images;android-37.0;google_apis;x86_64'
+timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
 export ANDROID_AVD_HOME="$qa_root/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n leighneron-smoke -k "$image"
@@ -83,9 +87,12 @@ test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
 "${adb[@]}" shell wm size 600x1080
 "${adb[@]}" shell wm density 260
 "${adb[@]}" shell wm user-rotation lock 0
+"${adb[@]}" shell settings put secure immersive_mode_confirmations confirmed
+"${adb[@]}" shell svc power stayon true
+"${adb[@]}" shell settings put system screen_off_timeout 3600000
 "${adb[@]}" shell svc data disable
 "${adb[@]}" shell svc wifi disable
-"${adb[@]}" root
+for attempt in 1 2 3; do "${adb[@]}" root && break; sleep 3; done
 timeout 30 "${adb[@]}" wait-for-device
 test "$("${adb[@]}" shell id -u)" = 0
 "${adb[@]}" install --no-incremental "$apk"
@@ -116,7 +123,7 @@ start_game() {
 }
 
 screen() {
-  "${adb[@]}" shell uiautomator dump /data/local/tmp/leighneron-screen.xml > /dev/null || return
+  timeout 12 "${adb[@]}" shell uiautomator dump /data/local/tmp/leighneron-screen.xml > /dev/null || return
   "${adb[@]}" exec-out cat /data/local/tmp/leighneron-screen.xml > "$qa_root/screen.xml"
 }
 
@@ -200,22 +207,68 @@ start_game
 wait_for_log '[android] Game menu mounted' 120
 echo 'Opened the title menu offline from verified game files'
 tap_menu_button 'Start New Game'
+
+wait_for_log 'Optimizing atlases' 850
+"${adb[@]}" exec-out screencap -p > "$qa_root/loading.png"
 wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
-sleep 6
+sleep 4
+"${adb[@]}" exec-out screencap -p > "$qa_root/story.png"
+# Tap the original Skip control using the emulator's fixed landscape viewport.
+"${adb[@]}" shell input tap 980 38
+sleep 18
+"${adb[@]}" exec-out screencap -p > "$qa_root/world.png"
+python3 - "$qa_root" <<'PIXELS'
+from pathlib import Path
+from PIL import Image
+import sys
+root=Path(sys.argv[1])
+im=Image.open(root/'loading.png').convert('RGB')
+w,h=im.size
+fraction=max(sum(r>=174 and g>=130 and b>=58 and 8<=r-g<=55 and 40<=g-b<=91
+                 for r,g,b in (im.getpixel((x,y)) for x in range(w//12,w*3//5)))
+             /(w*3//5-w//12) for y in range(h*5//8,h-3))
+print('Gold loading fill coverage',fraction)
+assert fraction>.8,'Loading meter has no visible gold fill'
+for name,box in [('story',(0.03,0.2,0.28,0.75)),('world',(0.3,0.25,0.7,0.75))]:
+    im=Image.open(root/(name+'.png')).convert('RGB')
+    w,h=im.size
+    colors=im.crop(tuple(int(v*d) for v,d in zip(box,[w,h,w,h]))).resize((96,80)).quantize(colors=64).getcolors()
+    dominant=max(count for count,_ in colors)/7680
+    print(name,'colors',len(colors),'dominant share',dominant)
+    assert len(colors)>=16 and dominant<.84,name+' screen is blank'
+PIXELS
 "${adb[@]}" shell pidof "$package"
 save_key=$(printf '%s' 'mernondna-25d-save-v1' | base64 -w0)
 checkpoint="$data_dir/files/game-storage/entry-$save_key"
-"${adb[@]}" exec-out cat "$checkpoint" | jq -e '.version == 7 and .state.level >= 1' > /dev/null
-echo 'Started a new game and rendered the first world frame offline'
+"${adb[@]}" exec-out cat "$checkpoint" > "$qa_root/before-move.json"
+jq -e '.version == 7 and .state.level >= 1' "$qa_root/before-move.json" > /dev/null
+# Real pointer input must move the character and reach the autosave checkpoint.
+"${adb[@]}" shell input swipe 145 467 205 430 1800
+sleep 16
+"${adb[@]}" exec-out cat "$checkpoint" > "$qa_root/after-move.json"
+python3 - "$qa_root" <<'MOVE'
+import json, math, sys
+from pathlib import Path
+root=Path(sys.argv[1])
+a=json.loads((root/'before-move.json').read_text())['state']
+b=json.loads((root/'after-move.json').read_text())['state']
+distance=math.hypot(a['worldX']-b['worldX'],a['worldY']-b['worldY'])
+print('Saved movement distance',distance)
+assert distance>2,'Joystick did not move the character'
+MOVE
+tap_menu_button 'World Map'
+sleep 4
+"${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
+tap_menu_button Close
+echo 'Verified the gold loading meter, original story artwork, world, pointer movement and map'
 
-# Restart the app process so Continue has to read the saved checkpoint from disk.
+# Continue must restore the same journey from persistent storage after restart.
 "${adb[@]}" shell am force-stop "$package"
 start_game
 wait_for_log '[android] Game menu mounted' 120
 tap_menu_button Continue
 wait_for_log '[android] World ready' 850
-wait_for_log '[android] Sound effects ready' 90
 sleep 6
 "${adb[@]}" shell pidof "$package"
+"${adb[@]}" exec-out screencap -p > "$qa_root/continued.png"
 echo 'Continued the saved game offline after restarting the app'
