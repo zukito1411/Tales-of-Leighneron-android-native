@@ -41,6 +41,9 @@ PY
 }
 trap cleanup EXIT
 
+# Each Actions job runs on a fresh host with its own Android SDK installation.
+timeout 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
+
 # Use the release variant with a throwaway certificate for the emulator.
 # The publish job applies the private, pinned certificate separately.
 "$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
