@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+unsigned=${1:?Pass the unsigned release APK to test}
+sdk=${ANDROID_HOME:?Set ANDROID_HOME}
+qa_root=$(mktemp -d)
+serial=emulator-5558
+package=com.mernondna.rpg25d
+adb=("$sdk/platform-tools/adb" -s "$serial")
+tools="$sdk/build-tools/36.0.0"
+emulator_pid=
+evidence="${RUNNER_TEMP:-/tmp}/android-startup-evidence"
+mkdir -p "$evidence"
+cleanup() {
+  local result=$?
+  if (( result != 0 )); then
+    timeout 8 "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' 2>/dev/null | tail -100 || true
+    timeout 8 "${adb[@]}" logcat -b crash -d 2>/dev/null | tail -65 || true
+    timeout 8 "${adb[@]}" logcat -d -s 'ActivityManager:I' 'lmkd:I' 2>/dev/null | grep -F "$package" | tail -20 || true
+    if [ -f "$qa_root/screen.xml" ]; then
+      python3 - "$qa_root/screen.xml" <<'PY' || true
+import sys
+import xml.etree.ElementTree as ET
+
+for node in ET.parse(sys.argv[1]).iter("node"):
+    label = node.get("content-desc") or node.get("text")
+    if label:
+        print(node.get("package"), node.get("enabled"), node.get("bounds"), label)
+PY
+    fi
+    if [ -f "$qa_root/emulator.log" ]; then tail -45 "$qa_root/emulator.log"; fi
+  fi
+  timeout 10 "${adb[@]}" exec-out screencap -p > "$evidence/final.png" 2>/dev/null || true
+  cp "$qa_root/"*.log "$qa_root/"*.png "$qa_root/"*.xml "$evidence/" 2>/dev/null || true
+  if [ -n "$emulator_pid" ]; then
+    kill "$emulator_pid" 2>/dev/null || true
+    wait "$emulator_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$qa_root"
+  exit "$result"
+}
+trap cleanup EXIT
+
+# Each Actions job runs on a fresh host with its own Android SDK installation.
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'build-tools;36.0.0'
+
+mkdir -p "$qa_root/patch/assets/app"
+unzip -p "$unsigned" assets/app/bundle.mjs > "$qa_root/patch/assets/app/bundle.mjs"
+python3 android-native/scripts/inspect-map.py "$qa_root/patch/assets/app/bundle.mjs" android-native/generated/native-assets.json
+cp "$unsigned" "$qa_root/patched.apk"
+(cd "$qa_root/patch" && zip -q "$qa_root/patched.apk" assets/app/bundle.mjs)
+"$tools/zipalign" -P 16 -f 4 "$qa_root/patched.apk" "$qa_root/aligned.apk"
+unsigned="$qa_root/aligned.apk"
+
+# Use the release variant with a throwaway certificate for the emulator.
+# The publish job applies the private, pinned certificate separately.
+"$tools/aapt2" dump badging "$unsigned" > "$qa_root/apk.txt"
+grep -Fq "package: name='$package'" "$qa_root/apk.txt"
+if grep -q '^application-debuggable' "$qa_root/apk.txt"; then
+  echo 'The APK under test must be a release build.' >&2
+  exit 1
+fi
+apk="$qa_root/test-release.apk"
+keytool -genkeypair -keystore "$qa_root/test.jks" -alias emulator -keyalg RSA -keysize 2048 \
+  -storepass emulator-test -dname CN=LeighneronEmulatorTest -validity 2 > /dev/null 2>&1
+"$tools/apksigner" sign --ks "$qa_root/test.jks" --ks-key-alias emulator \
+  --ks-pass pass:emulator-test --out "$apk" "$unsigned"
+
+sudo chmod 0666 /dev/kvm
+"$sdk/emulator/emulator" -accel-check
+image='system-images;android-37.0;google_apis;x86_64'
+timeout -k 15 360 "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image"
+export ANDROID_AVD_HOME="$qa_root/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n leighneron-smoke -k "$image"
+cat >> "$ANDROID_AVD_HOME/leighneron-smoke.avd/config.ini" <<'AVD'
+hw.lcd.width=600
+hw.lcd.height=1080
+hw.lcd.density=260
+hw.gpu.enabled=yes
+hw.gpu.mode=swiftshader
+disk.dataPartition.size=4294967296
+AVD
+"$sdk/platform-tools/adb" start-server
+"$sdk/emulator/emulator" @leighneron-smoke -port 5558 -accel on -cores 2 -memory 4096 \
+  -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-metrics \
+  > "$qa_root/emulator.log" 2>&1 &
+emulator_pid=$!
+
+timeout 120 "${adb[@]}" wait-for-device
+for _ in $(seq 1 90); do
+  if [ "$("${adb[@]}" shell getprop sys.boot_completed)" = 1 ]; then break; fi
+  sleep 2
+done
+test "$("${adb[@]}" shell getprop sys.boot_completed)" = 1
+"${adb[@]}" shell input keyevent KEYCODE_WAKEUP
+"${adb[@]}" shell wm dismiss-keyguard
+"${adb[@]}" shell wm size 600x1080
+"${adb[@]}" shell wm density 260
+"${adb[@]}" shell wm user-rotation lock 0
+"${adb[@]}" shell settings put secure immersive_mode_confirmations confirmed
+"${adb[@]}" shell svc power stayon true
+"${adb[@]}" shell settings put system screen_off_timeout 3600000
+"${adb[@]}" shell svc data disable
+"${adb[@]}" shell svc wifi disable
+for attempt in 1 2 3; do "${adb[@]}" root && break; sleep 3; done
+timeout 30 "${adb[@]}" wait-for-device
+test "$("${adb[@]}" shell id -u)" = 0
+"${adb[@]}" install --no-incremental "$apk"
+
+wait_for_log() {
+  local message=$1
+  local seconds=$2
+  local deadline=$((SECONDS + seconds))
+  local last_stage= stage=
+  while (( SECONDS < deadline )); do
+    "${adb[@]}" logcat -d -s 'JS:V' 'AndroidRuntime:E' 'libc:F' > "$qa_root/app.log"
+    if grep -Fq "$message" "$qa_root/app.log"; then return; fi
+    if grep -Eq 'FATAL EXCEPTION|Fatal signal|\[android startup\]' "$qa_root/app.log"; then break; fi
+    stage=$(grep -F '[android artwork]' "$qa_root/app.log" | tail -1 || true)
+    if [ -n "$stage" ] && [ "$stage" != "$last_stage" ]; then
+      printf '%s\n' "$stage"
+      last_stage=$stage
+    fi
+    sleep 3
+  done
+  printf 'Android did not reach the expected screen or game state. Expected %s\n' "$message" >&2
+  return 1
+}
+
+start_game() {
+  "${adb[@]}" logcat -c
+  "${adb[@]}" shell am start -n "$package/com.tns.NativeScriptActivity"
+}
+
+screen() {
+  timeout 12 "${adb[@]}" shell uiautomator dump /data/local/tmp/leighneron-screen.xml > /dev/null || return
+  "${adb[@]}" exec-out cat /data/local/tmp/leighneron-screen.xml > "$qa_root/screen.xml"
+}
+
+tap_menu_button() {
+  local name=$1 point action x y
+  local deadline=$((SECONDS + 180))
+  while (( SECONDS < deadline )); do
+    if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+if root.get("rotation") not in {"1", "3"}:
+    sys.exit("Leighneron did not open in landscape")
+nodes = list(root.iter("node"))
+immersive_prompt = any(node.get("package") == "android" and node.get("text") == "Viewing full screen" for node in nodes)
+for node in nodes:
+    if node.get("enabled") != "true":
+        continue
+    labels = (node.get("content-desc"), node.get("text"))
+    if immersive_prompt and node.get("package") == "android" and "Got it" in labels:
+        action = "dismiss"
+    elif not immersive_prompt and node.get("package") == "com.mernondna.rpg25d" and sys.argv[2] in labels:
+        action = "select"
+    else:
+        continue
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    if x2 > x1 and y2 > y1:
+        print(action, (x1 + x2) // 2, (y1 + y2) // 2)
+        break
+else:
+    sys.exit(1)
+PY
+    ); then
+      read -r action x y <<< "$point"
+      "${adb[@]}" shell input tap "$x" "$y"
+      if [[ "$action" == select ]]; then return; fi
+    fi
+    sleep 2
+  done
+  printf 'Could not find the enabled %s button in landscape.\n' "$name" >&2
+  return 1
+}
+
+data_dir="/data/user/0/$package"
+assets="$data_dir/files/qa-assets"
+owner=$("${adb[@]}" shell stat -c '%u:%g' "$data_dir")
+label=$("${adb[@]}" shell ls -Zd "$data_dir" | awk '{print $1}')
+"${adb[@]}" shell mkdir -p "$assets"
+python3 - <<'FILES' | "${adb[@]}" shell -T "tar -C $assets -xf -"
+from pathlib import Path
+import re,sys,tarfile
+paths={'assets/reference/mernondna-world-map.jpg'}
+for p in Path('src').rglob('*.css'):
+    paths.update(re.findall(r'assets/[a-zA-Z0-9_./-]+\.(?:png|webp|jpe?g|svg)',p.read_text()))
+with tarfile.open(fileobj=sys.stdout.buffer,mode='w|') as t:
+    for name in sorted(paths):
+        path=Path('public')/name
+        if path.exists():t.add(path,arcname=name)
+FILES
+"${adb[@]}" shell chown -R "$owner" "$data_dir/files"
+"${adb[@]}" shell chcon -R "$label" "$data_dir/files"
+start_game
+wait_for_log '[render-check] finished' 90
+sleep 2
+tap_menu_button 'World Map'
+sleep 3
+"${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
+screen || true
+cp "$qa_root/screen.xml" "$qa_root/map.xml" || true
+tap_menu_button Highmere
+sleep 2
+"${adb[@]}" exec-out screencap -p > "$qa_root/destination.png"
+tap_menu_button Cancel
+tap_menu_button Close
+echo 'Opened a named destination and cancelled the original travel dialog'

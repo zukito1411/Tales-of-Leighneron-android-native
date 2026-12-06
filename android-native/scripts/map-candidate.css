@@ -1,0 +1,196 @@
+.game-shell {
+  background-color: transparent;
+  pointer-events: none;
+}
+
+/* Fullscreen loading belongs to the game shell. A fixed Mason view is
+   reparented into a separate Activity overlay during layout. */
+.game-loading, .startup-failure, .map-travel-prompt {
+  position: absolute;
+}
+
+.home-menu,
+.game-loading,
+.overlay-backdrop,
+.dialogue-wrap,
+.cinematic-presentation,
+.startup-failure {
+  pointer-events: auto;
+}
+
+.home-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.home-menu-actions {
+  width: 42%;
+  min-width: 180px;
+  max-width: 300px;
+  margin-bottom: 12px;
+}
+
+.title-art-logo {
+  left: 18%;
+  top: 7%;
+  width: 64%;
+  height: calc(64vw * .5628);
+  max-height: 50%;
+  transform: none;
+}
+
+.title-art-reveal,
+.title-art-reveal > img {
+  width: 100%;
+  height: 100%;
+}
+
+.title-art-reveal > img {
+  object-fit: contain;
+}
+
+.home-menu-button {
+  background-color: #362719;
+  min-height: 42px;
+}
+
+.home-menu-button.primary {
+  background-color: #694920;
+}
+
+.graphics-quality-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.home-option-toggle > span,
+.home-option-toggle > strong,
+.graphics-quality-copy > strong,
+.graphics-quality-copy > small {
+  display: block;
+}
+
+/* The track foreground draws both the gradient and its centered percentage. */
+.game-loading-percentage, .game-loading-fill {
+  visibility: hidden;
+}
+
+.game-loading-content {
+  left: 5%;
+  width: 90%;
+  transform: none;
+}
+
+.hud-action-dock {
+  width: 64%;
+  max-width: 380px;
+}
+
+.hud-action-dock.is-collapsed {
+  width: 44px;
+}
+
+.hud-action-dock .hud-actions {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.hud-action-dock .hud-actions button {
+  flex: 1;
+  min-width: 0 !important;
+  min-height: 44px !important;
+}
+
+.hud-action-dock .hud-dock-toggle {
+  border-width: 1px;
+  border-color: #a68050;
+  border-radius: 6px;
+  background-color: #43301f;
+}
+
+.minimap-card canvas {
+  aspect-ratio: 1;
+}
+
+.fpp-reticle[data-state="ready"] .fpp-reticle-dot {
+  background-color: #c1edb0;
+}
+
+.fpp-reticle[data-state="target"] .fpp-reticle-dot {
+  background-color: #f1b886;
+}
+
+.fpp-reticle[data-state="interact"] .fpp-reticle-dot {
+  background-color: #f5d481;
+}
+
+@media (orientation: portrait) {
+  .title-art-logo {
+    left: 4%;
+    top: 13%;
+    width: 92%;
+    height: calc(92vw * .5628);
+  }
+}
+
+/* Center through layout so stick movement uses an ordinary pixel translation. */
+.joystick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-knob {
+  position: relative;
+  left: auto;
+  top: auto;
+  transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+}
+
+.native-cinematic-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.native-cinematic-title .cinematic-memory-label {
+  display: block;
+  margin-left: 0;
+}
+
+.map-destination-grid .native-stacked-copy {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+}
+
+.map-destination-grid strong,
+.map-destination-grid small {
+  color: #f7e5c3 !important;
+}
+
+.map-panel .map-marker {
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.map-panel .map-marker i {
+  display: block;
+  flex: none;
+}
+
+.map-header-actions button:first-child {
+  min-width: 110px;
+}
+
+.map-header-actions button:last-child {
+  min-width: 64px;
+}
