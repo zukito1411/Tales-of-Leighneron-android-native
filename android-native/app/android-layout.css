@@ -5,7 +5,7 @@
 
 /* Fullscreen loading belongs to the game shell. A fixed Mason view is
    reparented into a separate Activity overlay during layout. */
-.game-loading, .startup-failure {
+.game-loading, .startup-failure, .map-travel-prompt {
   position: absolute;
 }
 
@@ -161,4 +161,35 @@
 
 .native-cinematic-title .cinematic-memory-label {
   margin-left: 0;
+}
+
+.map-destination-grid .native-stacked-copy {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+}
+
+.map-destination-grid strong,
+.map-destination-grid small {
+  color: #f7e5c3 !important;
+}
+
+.map-panel .map-marker {
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.map-panel .map-marker i {
+  display: block;
+  flex: none;
+}
+
+.map-header-actions button:first-child {
+  min-width: 110px;
+}
+
+.map-header-actions button:last-child {
+  min-width: 64px;
 }

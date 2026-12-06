@@ -179,6 +179,14 @@ class DisplayCanvas extends Canvas {
 }
 registerView('canvas', DisplayCanvas, false);
 registerView('svg', Svg, false);
+// Layout spans and empty decorative elements need boxes instead of text runs.
+class LayoutSpan extends Div {}
+CSSType('span')(LayoutSpan);
+registerView('layout-span', LayoutSpan, true);
+class DecorationBox extends Div {}
+CSSType('i')(DecorationBox);
+registerView('decoration-i', DecorationBox, true);
+
 registerView('story-panel-image', Image, false);
 
 class NativeSelect extends Button {
@@ -228,8 +236,15 @@ export function createNode(tag, props = {}) {
     || (tag === 'span' && props.className === 'graphics-quality-copy');
   const cinematicTitle = tag === 'span' && Array.isArray(props.children)
     && props.children.some(child => child?.props?.className === 'cinematic-memory-label');
-  const node = installNodeAccessors(createVisualElement(qualityLayout || cinematicTitle ? 'div' : tag));
-  if (cinematicTitle) node.className = 'native-cinematic-title';
+  const stackedCopy = tag === 'span' && !props.className && Array.isArray(props.children)
+    && props.children.some(child => child?.type === 'strong')
+    && props.children.some(child => child?.type === 'small');
+  let nativeTag = qualityLayout ? 'div' : tag;
+  if (cinematicTitle || stackedCopy) nativeTag = 'layout-span';
+  if (tag === 'i' && props.children == null) nativeTag = 'decoration-i';
+  const node = installNodeAccessors(createVisualElement(nativeTag));
+  if (cinematicTitle) node.setAttribute('class', 'native-cinematic-title');
+  if (stackedCopy) node.setAttribute('class', 'native-stacked-copy');
   if (tag === 'svg') {
     node.gpu = false;
     node.threaded = false;
