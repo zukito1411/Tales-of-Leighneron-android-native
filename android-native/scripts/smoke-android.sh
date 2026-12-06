@@ -234,7 +234,7 @@ done
 tap_menu_button 'World Map'
 sleep 3
 "${adb[@]}" exec-out screencap -p > "$qa_root/map.png"
-tap_menu_button Oakmere
+tap_menu_button Highmere
 sleep 2
 "${adb[@]}" exec-out screencap -p > "$qa_root/destination.png"
 tap_menu_button Cancel
