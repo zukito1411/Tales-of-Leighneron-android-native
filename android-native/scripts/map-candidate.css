@@ -194,3 +194,11 @@
 .map-header-actions button:last-child {
   min-width: 64px;
 }
+
+.map-panel .map-destination-grid {
+  min-width: 180px !important;
+}
+
+.map-panel .map-destination-grid button {
+  min-width: 84px !important;
+}

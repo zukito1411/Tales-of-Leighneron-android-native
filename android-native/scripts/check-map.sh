@@ -140,7 +140,7 @@ screen() {
 
 tap_menu_button() {
   local name=$1 point action x y
-  local deadline=$((SECONDS + 180))
+  local deadline=$((SECONDS + 45))
   while (( SECONDS < deadline )); do
     if screen && point=$(python3 - "$qa_root/screen.xml" "$name" <<'PY'
 import re
