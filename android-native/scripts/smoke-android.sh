@@ -233,7 +233,7 @@ sleep 18
 
 pid=$("${adb[@]}" shell pidof "$package" | tr -d '\r')
 timeout 12 "${adb[@]}" shell debuggerd -b "$pid" > "$qa_root/threads.log" || true
-for turn in 1 2 3; do
+for turn in 1 2 3 4 5 6 7 8; do
   sleep 20
   "${adb[@]}" exec-out screencap -p > "$qa_root/later$turn.png"
 done
