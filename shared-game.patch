@@ -2077,3 +2077,16 @@ index 570f4bd..84fa7b9 100644
 -}
 \ No newline at end of file
 +}
+diff --git a/src/components/CinematicPanel.tsx b/src/components/CinematicPanel.tsx
+index cebf1af..326f0f1 100644
+--- a/src/components/CinematicPanel.tsx
++++ b/src/components/CinematicPanel.tsx
+@@ -25,7 +25,7 @@ export function CinematicPanel() {
+     style={{'--cinematic-fade':`${CINEMATIC_FADE_MS}ms`} as CSSProperties}
+     aria-label="Story scene" onPointerDown={event=>event.stopPropagation()} onPointerUp={event=>event.stopPropagation()}
+     onClick={event=>event.stopPropagation()}>
+-    <div className="cinematic-top"><span>{cinematic.title}{artwork&&<small className="cinematic-memory-label">Illustrated scene · {artwork.panel+1}/{STORY_PANEL_ART[artwork.page].panels.length}</small>}</span>
++    <div className="cinematic-top"><span>{cinematic.title}{artwork&&<small className="cinematic-memory-label"> Illustrated scene · {artwork.panel+1}/{STORY_PANEL_ART[artwork.page].panels.length}</small>}</span>
+       <button type="button" onClick={()=>{if(acceptUiAction())skip();}}>Skip scene · Esc</button></div>
+     {artwork&&<StoryPanels key={artwork.page} artwork={artwork} ready={cinematic.ready}/>}
+     <div className="cinematic-caption" role="status">

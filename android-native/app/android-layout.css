@@ -166,17 +166,27 @@
 .map-destination-grid .native-stacked-copy {
   display: flex;
   flex-direction: column;
-  width: 100%;
+  flex: 1;
   min-width: 0;
+  min-height: 28px;
   gap: 2px;
 }
 
 .map-destination-grid strong,
 .map-destination-grid small {
+  display: block;
+  flex: none;
+  min-height: 13px;
+  line-height: 13px;
   color: #f7e5c3 !important;
 }
 
 .map-panel .map-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px !important;
+  height: 30px !important;
   min-width: 30px !important;
   min-height: 30px !important;
 }
@@ -184,6 +194,12 @@
 .map-panel .map-marker i {
   display: block;
   flex: none;
+  width: 11px !important;
+  height: 11px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 15px;
+  max-height: 15px;
 }
 
 .map-header-actions button:first-child {
@@ -192,4 +208,17 @@
 
 .map-header-actions button:last-child {
   min-width: 64px;
+}
+
+.map-panel .map-destination-grid {
+  display: flex;
+  flex-direction: column;
+  min-width: 180px !important;
+}
+
+.map-panel .map-destination-grid button {
+  flex: none;
+  width: 100%;
+  min-height: 38px !important;
+  min-width: 84px !important;
 }
